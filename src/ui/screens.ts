@@ -1,3 +1,4 @@
+import { displayCode, type Binding, type Device } from '../core/bindings'
 import { type Icon, icon } from './icons'
 import { level, type Profile } from '../core/profile'
 import { guns, primary, secondaries, patterns, skins, optics } from '../core/gear'
@@ -101,15 +102,16 @@ export function mapsScreen(o: Options) {
       .join('')}</div>`,
   )
 }
-export function guide() {
+export function guide(d: Device) {
+  const k = (key: Binding) => displayCode(d.keys[key])
   return panel(
     '训练手册',
     `<div class="brief"><h3>先在靶场练习</h3><p>跟随移动靶，击倒 12 个目标。近处用腰射，远处开镜。瞄准头部会造成更高伤害。</p>
     <h3>键盘和鼠标</h3><dl>
-    <dt>移动 / 静步</dt><dd>WASD · Shift</dd><dt>跳跃 / 滑铲</dt><dd>空格 · 跑动时 C</dd>
-    <dt>开火 / 开镜</dt><dd>左键或 K · 右键或 L</dd><dt>换弹 / 切换武器</dt><dd>R · 1 / 2 / 3</dd>
-    <dt>探头 / 转向</dt><dd>Q / E · 方向键</dd><dt>计分板 / 暂停</dt><dd>Tab · Esc</dd></dl>
-    <h3>行动规则</h3><p>撤离需靠近箱子按住 F 搜索，在绿色撤离圈内停留。H 使用急救包。按 M 查看大地图，Tab 查看背包。安全区阵亡会保留物资，警戒和高危区只保留保险格物资。</p><p>双点攻防在准备期点选采购。进攻方把干扰器带到 A 或 B 区，按住 F 安装。防守方到装置旁按住 F 解除。每四轮交换一次攻守，先赢五局获胜。</p><p>特遣对决按 F 使用所选技能。淘汰杯连续赢下三局夺冠，超时平分由守方晋级。</p><h3>双指操作</h3><p>左侧摇杆移动。右侧滑动瞄准，按住开火键也能拖动准星。设置可增大按键，启用左手开火或辅助射击。</p>
+    <dt>移动 / 静步</dt><dd>${k('KeyW')}${k('KeyA')}${k('KeyS')}${k('KeyD')} · ${k('ShiftLeft')}</dd><dt>跳跃 / 滑铲</dt><dd>${k('Space')} · 跑动时 ${k('KeyC')}</dd>
+    <dt>开火 / 开镜</dt><dd>左键或 ${k('KeyK')} · 右键或 ${k('KeyL')}</dd><dt>换弹 / 切换武器</dt><dd>${k('KeyR')} · 1 / 2 / 3</dd>
+    <dt>探头 / 转向</dt><dd>${k('KeyQ')} / ${k('KeyE')} · 方向键</dd><dt>计分板 / 暂停</dt><dd>${k('Tab')} · Esc</dd></dl>
+    <h3>行动规则</h3><p>撤离需靠近箱子按住 ${k('KeyF')} 搜索，在绿色撤离圈内停留。${k('KeyH')} 使用急救包。按 ${k('KeyM')} 查看大地图，${k('Tab')} 查看背包。安全区阵亡会保留物资，警戒和高危区只保留保险格物资。</p><p>双点攻防在准备期点选采购。进攻方把干扰器带到 A 或 B 区，按住 ${k('KeyF')} 安装。防守方到装置旁按住 ${k('KeyF')} 解除。每四轮交换一次攻守，先赢五局获胜。</p><p>特遣对决按 ${k('KeyF')} 使用所选技能。淘汰杯连续赢下三局夺冠，超时平分由守方晋级。</p><h3>双指操作</h3><p>左侧摇杆移动。右侧滑动瞄准，按住开火键也能拖动准星。设置可增大按键，启用左手开火或辅助射击。</p>
     ${btn('range', '进入靶场', 'range', 'primary')}</div>`,
   )
 }
@@ -183,6 +185,7 @@ export function settings(p: Preferences, back: string) {
     '设置',
     `<div class="settings">
     <div class="setting"><span>平台与存档</span>${btn('platform', '查看', 'box', 'toggle')}</div>
+    <div class="setting"><span>键位、触控与手柄</span>${btn('config-0', '操作校准', 'aim', 'toggle')}</div>
     ${toggle('quality', '画质', { low: '省电', auto: '自适应', high: '精细' }[p.quality])}
     ${toggle('input', '操作方式', { keys: '键鼠', auto: '自动识别', touch: '触屏' }[p.input])}
     ${slider('sensitivity', '瞄准灵敏度', 0.3, 2.5, 0.1)}
@@ -190,7 +193,6 @@ export function settings(p: Preferences, back: string) {
     ${slider('touchSize', '触控按钮大小', 0.85, 1.35, 0.05)}
     ${toggle('third', '第三人称')}
     ${toggle('reticle', '准星', ['十字', '圆点', '圆环', '青色'][p.reticle])}
-    ${toggle('leftFire', '左侧开火键')}
     ${toggle('assist', '触控辅助瞄准')}
     ${toggle('autoFire', '对准目标自动开火')}
     ${toggle('invert', '反转纵向')}

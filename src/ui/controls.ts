@@ -1,4 +1,5 @@
-import { guns } from '../core/gear'
+import { canonical, PadState, readPad, scopeFactor, type Device } from '../core/bindings'
+import { guns, opticsZoom } from '../core/gear'
 import { clamp, flat, wrap } from '../core/math'
 import { type State } from '../core/arena'
 import { fields } from '../core/maps'
@@ -26,45 +27,64 @@ export class Input {
   private lockTime = 0
   private retryLockAt = 0
   private sense = 0.0023
+  private magnification = 1
+  private gamepad = new PadState()
+  private padBlocked = false
+  private padReady = false
   yaw = 0
   pitch = 0
   enabled = false
   get touch() {
     return (
-      this.prefs.input === 'touch' || (this.prefs.input === 'auto' && matchMedia('(pointer: coarse)').matches)
+      this.device.input === 'touch' ||
+      (this.device.input === 'auto' && matchMedia('(pointer: coarse)').matches)
     )
   }
   get showBoard() {
-    return this.keys.has('Tab') || this.held('board')
+    return (this.padReady && !!this.gamepad.current?.board) || this.keys.has('Tab') || this.held('board')
   }
   get zoom() {
-    return this.aim || this.mouseAim
+    return this.aim || this.mouseAim || (this.padReady && !!this.gamepad.current?.ads)
   }
   constructor(
     private canvas: HTMLCanvasElement,
     private prefs: Preferences,
+    private device: Device,
+    private map: () => void,
     public pause: () => void,
     private flip: () => void,
   ) {
     window.addEventListener('keydown', (e) => {
       if (!this.enabled || e.altKey || e.metaKey || e.ctrlKey) return
-      if (e.code === 'Tab' || moving.includes(e.code) || e.code === 'Space' || e.code === 'F5')
+      if (e.code === 'Tab' || e.code === 'Space') e.preventDefault()
+      const code = canonical(this.device.keys, e.code)
+      if (!code) return
+      if (
+        code === 'Tab' ||
+        moving.includes(code) ||
+        code === 'Space' ||
+        code === 'F5' ||
+        code === 'Escape' ||
+        code === 'KeyP' ||
+        code === 'Enter'
+      )
         e.preventDefault()
-      this.keys.add(e.code)
+      this.keys.add(code)
       if (e.repeat) return
-      if (moving.includes(e.code)) this.floor.set(e.code, performance.now() + 76)
-      if (e.code === 'Escape' || e.code === 'KeyP') this.pause()
-      if (e.code === 'KeyC') this.act('crouch')
-      if (e.code === 'KeyL') this.act('ads')
-      if (e.code === 'KeyK' || e.code === 'Enter') this.act('fire')
-      if (e.code === 'Space') this.act('jump')
-      if (e.code === 'KeyR') this.act('reload')
-      if (e.code === 'KeyF') this.act('use')
-      if (e.code === 'KeyH') this.act('heal')
-      if (e.code === 'KeyV' || e.code === 'F5') this.flip()
-      if (/^Digit[123]$/.test(e.code)) this.act('slot' + (Number(e.code.at(-1)) - 1))
+      if (moving.includes(code)) this.floor.set(code, performance.now() + 76)
+      if (code === 'KeyM') this.map()
+      if (code === 'Escape' || code === 'KeyP') this.pause()
+      if (code === 'KeyC') this.act('crouch')
+      if (code === 'KeyL') this.act('ads')
+      if (code === 'KeyK' || code === 'Enter') this.act('fire')
+      if (code === 'Space') this.act('jump')
+      if (code === 'KeyR') this.act('reload')
+      if (code === 'KeyF') this.act('use')
+      if (code === 'KeyH') this.act('heal')
+      if (code === 'KeyV' || code === 'F5') this.flip()
+      if (/^Digit[123]$/.test(code)) this.act('slot' + (Number(code.at(-1)) - 1))
     })
-    window.addEventListener('keyup', (e) => this.keys.delete(e.code))
+    window.addEventListener('keyup', (e) => this.keys.delete(canonical(this.device.keys, e.code)))
     window.addEventListener('contextmenu', (e) => {
       if (this.enabled) e.preventDefault()
     })
@@ -93,6 +113,47 @@ export class Input {
       }
     })
     window.addEventListener('blur', () => this.clear())
+  }
+  get controllerStatus() {
+    if (!this.device.gamepad) return '已关闭'
+    if (this.padBlocked || !navigator.getGamepads) return '当前容器不支持'
+    return this.gamepad.current ? '已连接' : '按手柄任意键连接'
+  }
+  poll(playing: boolean, paused: boolean, canAct: boolean, slot: number) {
+    let next = null
+    if (this.device.gamepad && !this.padBlocked && navigator.getGamepads && !document.hidden) {
+      try {
+        const pads = navigator.getGamepads()
+        for (const p of pads) {
+          next = readPad(p, this.device.deadzone / 100)
+          if (next) break
+        }
+      } catch {
+        this.padBlocked = true
+      }
+    }
+    if (!next || this.gamepad.current?.index !== next.index) this.padReady = false
+    if (next && !next.mask) this.padReady = true
+    this.gamepad.update(next)
+    if (!next || !this.padReady) return
+    if ((playing || paused) && this.gamepad.edge(9)) {
+      this.pause()
+      return
+    }
+    if (!playing || !canAct) return
+    const edge = (i: number, action: string) => {
+      if (this.gamepad.edge(i)) this.act(action)
+    }
+    edge(0, 'jump')
+    edge(1, 'crouch')
+    edge(2, 'reload')
+    edge(3, slot === 0 ? 'slot1' : 'slot0')
+    edge(7, 'fire')
+    edge(12, 'slot2')
+    edge(13, 'heal')
+    edge(15, 'use')
+    if (this.gamepad.edge(11)) this.flip()
+    if (this.gamepad.edge(14)) this.map()
   }
   private act(action: string) {
     if (action === 'crouch') this.crouching = !this.crouching
@@ -195,7 +256,11 @@ export class Input {
     }
   }
   private look(dx: number, dy: number, scale: number) {
-    const k = this.sense * this.prefs.sensitivity * scale * (this.zoom ? 0.54 : 1)
+    const k =
+      this.sense *
+      this.prefs.sensitivity *
+      scale *
+      (this.zoom ? scopeFactor(this.device, this.magnification) : 1)
     this.yaw = wrap(this.yaw + dx * k)
     this.pitch = clamp(this.pitch + dy * k * (this.prefs.invert ? 1 : -1), -1.43, 1.43)
   }
@@ -221,6 +286,7 @@ export class Input {
     return false
   }
   clear() {
+    this.padReady = false
     this.mouseAim = false
     this.mouseDown = false
     this.firingAssist = false
@@ -286,17 +352,30 @@ export class Input {
       this.pitch += correction[1] * fraction
     }
   }
-  read(s: State, id: number, dt: number) {
+  read(s: State, id: number, dt: number, optic: number) {
     const now = performance.now(),
       down = (key: string) => Number(this.keys.has(key) || (this.floor.get(key) ?? 0) > now)
     const me = s.actors[id]
-    this.yaw = wrap(this.yaw + (down('ArrowRight') - down('ArrowLeft')) * dt * 2.13)
-    this.pitch = clamp(this.pitch + (down('ArrowUp') - down('ArrowDown')) * dt * 1.49, -1.43, 1.43)
+    this.magnification = optic === 1 ? guns[me.gear[me.slot].gun].zoom : opticsZoom[optic]
+    const gamepad = this.padReady ? this.gamepad.current : null
+    const gain = dt * (this.zoom ? scopeFactor(this.device, this.magnification) : 1)
+    const speed = this.device.turn * 0.032
+    if (gamepad) {
+      this.yaw = wrap(this.yaw + gamepad.yaw * gain * speed)
+      this.pitch = clamp(
+        this.pitch + gamepad.pitch * gain * speed * 0.69 * (this.prefs.invert ? -1 : 1),
+        -1.43,
+        1.43,
+      )
+    }
+    this.yaw = wrap(this.yaw + (down('ArrowRight') - down('ArrowLeft')) * gain * 2.13)
+    this.pitch = clamp(this.pitch + (down('ArrowUp') - down('ArrowDown')) * gain * 1.49, -1.43, 1.43)
     this.track(s, me, dt)
     const next = idle(this.yaw, this.pitch)
-    next.x = clamp(this.stickX + down('KeyD') - down('KeyA'), -1, 1)
-    next.f = clamp(this.stickY + down('KeyW') - down('KeyS'), -1, 1)
+    next.x = clamp((gamepad?.x ?? 0) + this.stickX + down('KeyD') - down('KeyA'), -1, 1)
+    next.f = clamp((gamepad?.f ?? 0) + this.stickY + down('KeyW') - down('KeyS'), -1, 1)
     next.fire =
+      !!gamepad?.fire ||
       this.mouseDown ||
       this.held('fire') ||
       this.taps.has('fire') ||
@@ -305,12 +384,12 @@ export class Input {
     next.ads = this.zoom
     next.jump = this.taps.has('jump')
     next.reload = this.taps.has('reload')
-    next.walk = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight')
+    next.walk = this.keys.has('ShiftLeft') || !!gamepad?.walk
     next.crouch = this.crouching
-    next.lean = down('KeyE') - down('KeyQ')
+    next.lean = clamp((gamepad?.lean ?? 0) + down('KeyE') - down('KeyQ'), -1, 1)
     next.slot = this.weapon
     next.heal = this.taps.has('heal')
-    next.use = this.taps.has('use') || this.held('use') || this.keys.has('KeyF')
+    next.use = !!gamepad?.use || this.taps.has('use') || this.held('use') || this.keys.has('KeyF')
     this.weapon = -1
     this.taps.clear()
     return next

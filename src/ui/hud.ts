@@ -5,11 +5,11 @@ import { guns, opticsZoom } from '../core/gear'
 import { fields } from '../core/maps'
 import { timeLabel, clamp, flat, wrap } from '../core/math'
 import { type Preferences } from '../core/settings'
-import { icon, type Icon } from './icons'
+import { applyLayout, fingers, touchButtons } from './touch'
+import { displayCode, type Device } from '../core/bindings'
+import { icon } from './icons'
 import { board, btn } from './screens'
 
-const ctrl = (k: string, name: string, glyph: Icon, cls = '') =>
-  `<button data-control="${k}" aria-label="${name}" class="control ${cls}">${icon(glyph)}</button>`
 const playerName = (s: State, id: number, me: number) => (id === me ? '你' : (s.actors[id]?.name ?? '队员'))
 export class Hud {
   private el: HTMLElement
@@ -31,22 +31,20 @@ export class Hud {
   toggleMap() {
     this.refs.radar.classList.toggle('big-map')
   }
-  constructor(parent: HTMLElement, s: State, p: Preferences, touch: boolean) {
-    const objective = s.salvage || s.bomb || s.tactics
-    const extra = objective
-      ? '<button data-control="use" class="control use">' +
-        (s.salvage ? '搜' : s.bomb ? '交互' : '技') +
-        '</button>' +
-        (s.salvage ? ctrl('heal', '使用急救包', 'plus', 'heal') : '')
-      : ''
-    const pad = `<div class="thumbpad">
-      <div data-control="stick" class="stick"><div class="arrows">
-      ${ctrl('forward', '向前', 'jump')}${ctrl('back', '后退', 'down')}${ctrl('left', '向左', 'back')}${ctrl('right', '向右', 'go')}</div><i></i></div>
-      ${ctrl('fire', '开火', 'fire', 'fire')}${ctrl('ads', '瞄准', 'aim', 'ads')}
-      ${ctrl('reload', '换弹', 'reload', 'load')}${ctrl('jump', '跳跃', 'jump', 'jump')}
-      ${ctrl('crouch', '蹲伏或滑铲', 'down', 'crouch')}${p.leftFire ? ctrl('fire', '左手开火', 'fire', 'alt-fire') : ''}
-    ${extra}</div>`
-    parent.innerHTML = `<div class="hud ui ${touch ? 'touch' : 'keys'}" style="--touch-scale:${p.touchSize}">
+  resize() {
+    if (this.el.isConnected && this.el.classList.contains('touch')) applyLayout(this.el, this.device)
+  }
+  constructor(
+    parent: HTMLElement,
+    s: State,
+    p: Preferences,
+    touch: boolean,
+    private device: Device,
+  ) {
+    const interaction = s.salvage ? '搜' : s.bomb ? '交互' : s.tactics ? '技' : ''
+    const hands = fingers(device, p)
+    const pad = touch ? touchButtons(hands, interaction, !!s.salvage) : ''
+    parent.innerHTML = `<div class="hud ui ${touch ? 'touch layout' + hands : 'keys'}" style="--touch-scale:${p.touchSize}">
       <div class="top-score" data-control="board"><strong id="blue"></strong><div><span id="clock"></span><small id="mode"></small></div><strong id="red"></strong></div>
       <div class="hud-tools">${btn('pause', '', 'pause', 'small', '暂停')}</div>
       <div id="armor"></div><div id="store"></div>
@@ -64,6 +62,7 @@ export class Hud {
     for (const e of this.el.querySelectorAll<HTMLElement>('[id]')) this.refs[e.id] = e
     this.map = (this.refs.radar as HTMLCanvasElement).getContext('2d')!
     this.el.classList.toggle('practice', training(s.options.mode))
+    this.resize()
   }
   onEvent(e: GameEvent, s: State, id: number) {
     if (e.type !== 'shot') return
@@ -280,9 +279,16 @@ export class Hud {
       this.text('feed', '')
     }
     const touch = this.el.classList.contains('touch')
+    const keys = this.device.keys
+    const useKey = displayCode(keys.KeyF)
     let tip = ''
     if (showHelp && s.phase === 'active' && s.elapsed < 8 && me.shots < 3) {
-      tip = touch ? '左侧移动 · 右侧滑动瞄准 · 按住开火' : 'WASD 移动 · 点击开火 · 右键开镜 · R 换弹'
+      tip = touch
+        ? '左侧移动 · 右侧滑动瞄准 · 按住开火'
+        : [keys.KeyW, keys.KeyA, keys.KeyS, keys.KeyD].map(displayCode).join('') +
+          ' 移动 · 点击开火 · ' +
+          displayCode(keys.KeyR) +
+          ' 换弹'
     } else if (training(mode) && me.kills < 2) {
       tip = '对准移动靶　·　爆头奖励额外分数'
     }
@@ -310,7 +316,7 @@ export class Hud {
       if (target >= 0)
         tip =
           '按住' +
-          (touch ? '搜索键' : ' F ') +
+          (touch ? '搜索键' : ' ' + useKey + ' ') +
           ' · ' +
           salvageGoods[m.caches[target].item].name +
           ' ' +
@@ -327,7 +333,7 @@ export class Hud {
         'armor',
         action.name +
           ' · ' +
-          (wait ? wait + 's' : touch ? '就绪' : 'F') +
+          (wait ? wait + 's' : touch ? '就绪' : useKey) +
           (me.armor ? ' · 甲 ' + me.armor : ''),
       )
       if (t.reveal[id] > 0) tip = '声呐定位 · ' + Math.ceil(t.reveal[id]) + 's'
@@ -341,7 +347,7 @@ export class Hud {
     if (s.bomb) {
       const b = s.bomb,
         attack = me.team === b.offense
-      const use = touch ? '按住交互' : '按住 F'
+      const use = touch ? '按住交互' : '按住 ' + useKey
       this.text('mode', b.planted ? '装置启动' : (attack ? '进攻' : '防守') + ' · 第 ' + s.round + ' 局')
       this.text('armor', '甲 ' + me.armor + ' · ' + b.cash[id] + ' 点')
       if (s.phase === 'count') {

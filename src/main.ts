@@ -1,3 +1,14 @@
+import {
+  bind,
+  bindings,
+  defaultKeys,
+  getDevice,
+  storeDevice,
+  scopeDefaults,
+  type Binding,
+} from './core/bindings'
+import { calibrate } from './ui/calibrate'
+import { editorMarkup, editLayout } from './ui/touch'
 import { Toy, connectToy, message, safeInsets } from './platform/toy'
 import { leaderboard, rankRows, syncScreen } from './ui/platform'
 import { commandCenter, depot, abilityPicker, summary } from './ui/career'
@@ -31,15 +42,20 @@ import { idle, type Controls } from './core/physics'
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
 const root = document.querySelector<HTMLElement>('#interface')!
 const toast = document.querySelector<HTMLElement>('#toast')!
+let editor: ReturnType<typeof editLayout> | undefined
+let waiting: Binding | null = null
 const progress = openProgress()
 const profile = progress.profile
 const prefs = profile.prefs
+const device = getDevice(prefs.input)
 const sound = new Sound(prefs)
 const view = new View(canvas)
 const choice = defaults()
 const pad = new Input(
   canvas,
   prefs,
+  device,
+  () => hud?.toggleMap(),
   () => togglePause(),
   () => {
     prefs.third = !prefs.third
@@ -319,7 +335,7 @@ function play(reset = false) {
   if (reset) pad.sync(s.actors[id])
   sound.menu(false)
   pad.enabled = true
-  hud = new Hud(root, s, prefs, pad.touch)
+  hud = new Hud(root, s, prefs, pad.touch, device)
   last = performance.now()
   accumulator = 0
   stage = 'match'
@@ -356,11 +372,11 @@ function finish() {
   save()
 }
 function settingsMenu() {
-  menu(settings(prefs, active ? 'paused' : 'home'))
+  menu(settings({ ...prefs, input: device.input }, active ? 'paused' : 'home'))
 }
 function changeSetting(key: string) {
   if (key === 'input')
-    prefs.input = prefs.input === 'auto' ? 'touch' : prefs.input === 'touch' ? 'keys' : 'auto'
+    device.input = device.input === 'auto' ? 'touch' : device.input === 'touch' ? 'keys' : 'auto'
   else if (key === 'quality')
     prefs.quality = prefs.quality === 'auto' ? 'high' : prefs.quality === 'high' ? 'low' : 'auto'
   else if (key === 'reticle') prefs.reticle = (prefs.reticle + 1) % 4
@@ -372,20 +388,73 @@ function changeSetting(key: string) {
     key === 'fps' ||
     key === 'assist' ||
     key === 'autoFire' ||
-    key === 'invert' ||
-    key === 'leftFire'
+    key === 'invert'
   )
     prefs[key] = !prefs[key]
   sound.set()
-  save()
+  if (key === 'input') writeDevice()
+  else save()
   const top = root.querySelector('.content')?.scrollTop ?? 0
   settingsMenu()
   root.querySelector('.content')!.scrollTop = top
 }
+function writeDevice() {
+  if (!storeDevice(device)) notify('当前设备无法保存校准参数')
+}
+function inputSettings(tab: number, scroll = 0) {
+  menu(calibrate(device, prefs, tab, pad.controllerStatus, waiting))
+  root.querySelector('.content')!.scrollTop = scroll
+}
 function action(raw: string) {
+  waiting = null
+  if (raw !== 'resetpad') editor = undefined
   const [act, arg] = raw.split('-'),
     n = Number(arg)
   switch (act) {
+    case 'config':
+      inputSettings(n)
+      break
+    case 'remap':
+      if (!Object.hasOwn(bindings, arg)) break
+      waiting = arg as Binding
+      inputSettings(1, root.querySelector('.content')?.scrollTop)
+      break
+    case 'resetkeys':
+      device.keys = defaultKeys()
+      writeDevice()
+      inputSettings(1)
+      break
+    case 'resetzoom':
+      device.zoom = [...scopeDefaults]
+      writeDevice()
+      inputSettings(2)
+      break
+    case 'gamepad':
+      device.gamepad = !device.gamepad
+      writeDevice()
+      inputSettings(3)
+      break
+    case 'fingers':
+      if (![2, 3, 4].includes(n)) break
+      device.hands = n
+      if (!pad.touch) device.input = 'touch'
+      writeDevice()
+      inputSettings(0)
+      break
+    case 'editpad':
+      menu(editorMarkup(prefs, device))
+      editor = editLayout(root.firstElementChild as HTMLElement, device, writeDevice)
+      break
+    case 'resetpad':
+      editor?.reset()
+      break
+    case 'controlpad':
+      if (!pad.touch) {
+        device.input = 'touch'
+        writeDevice()
+      }
+      inputSettings(0)
+      break
     case 'platform':
       sourceScreen = root.querySelector('.record-buttons') ? 'records' : 'settings'
       openPlatform()
@@ -568,7 +637,7 @@ function action(raw: string) {
       backHome()
       break
     case 'difficulty':
-      if (choice.mode === 'range') menu(guide())
+      if (choice.mode === 'range') menu(guide(device))
       else {
         choice.difficulty = (choice.difficulty + 1) % 3
         backHome()
@@ -627,7 +696,7 @@ function action(raw: string) {
       menu(records(profile))
       break
     case 'guide':
-      menu(guide())
+      menu(guide(device))
       break
   }
 }
@@ -644,6 +713,13 @@ root.addEventListener('click', (e) => {
 root.addEventListener('input', (e) => {
   const el = e.target
   if (!(el instanceof HTMLInputElement)) return
+  const axis = el.dataset.axis
+  if (axis) {
+    if (axis === 'deadzone' || axis === 'turn') device[axis] = el.valueAsNumber
+    else if (/^optic[0-4]$/.test(axis)) device.zoom[Number(axis.slice(-1))] = el.valueAsNumber
+    el.nextElementSibling!.textContent = el.value + '%'
+    return
+  }
   const k = el.dataset.pref
   if (k === 'volume' || k === 'musicVolume' || k === 'fov' || k === 'sensitivity' || k === 'touchSize') {
     prefs[k] = Number(el.value)
@@ -653,6 +729,10 @@ root.addEventListener('input', (e) => {
 })
 root.addEventListener('change', (ev) => {
   const select = ev.target
+  if (select instanceof HTMLInputElement && select.dataset.axis) {
+    writeDevice()
+    return
+  }
   if (select instanceof HTMLSelectElement && select.id === 'room-mode') {
     selectedRoom = { mode: select.value as RoomMode, map: 0 }
     menu(roomOptions(selectedRoom, !!endpoint()))
@@ -674,8 +754,35 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
   canvas.addEventListener(ev, () => {
     spin = null
   })
+window.addEventListener(
+  'keydown',
+  (e) => {
+    if (!waiting || !root.querySelector('.edit-keys')) return
+    e.preventDefault()
+    e.stopImmediatePropagation()
+    if (e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+    if (e.code !== 'Escape') {
+      if (!bind(device.keys, waiting, e.code)) {
+        notify('请选择字母、Shift、空格或 Tab，P 用于暂停')
+        return
+      }
+      writeDevice()
+    }
+    waiting = null
+    inputSettings(1, root.querySelector('.content')?.scrollTop)
+  },
+  true,
+)
 window.addEventListener('keydown', (e) => {
-  if (e.repeat) return
+  if (e.repeat || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return
+  if (stage === 'pause' && (e.code === 'Escape' || e.code === 'KeyP')) {
+    togglePause()
+    return
+  }
+  if (stage === 'menu' && e.code === 'Escape' && root.querySelector('.input-config,.calibrate')) {
+    action(editor ? 'controlpad' : 'settings')
+    return
+  }
   if (
     stage === 'match' &&
     active?.state.bomb &&
@@ -685,7 +792,6 @@ window.addEventListener('keydown', (e) => {
     action('buy-' + (Number(e.code.at(-1)) - 1))
     return
   }
-  if (stage === 'match' && e.code === 'KeyM') hud?.toggleMap()
   if (e.code === 'Enter' && (e.target as HTMLElement)?.id === 'room-code') {
     action('join')
     return
@@ -712,6 +818,8 @@ window.addEventListener('pagehide', (ev) => {
 })
 function resize() {
   view.resize()
+  if (stage === 'match') hud?.resize()
+  if (stage === 'menu') editor?.resize()
 }
 window.addEventListener('resize', resize)
 new ResizeObserver(resize).observe(document.getElementById('app')!)
@@ -725,13 +833,23 @@ function frame(now: number) {
   const elapsed = Math.max(0, (now - last) / 1000)
   last = now
   const g = active
+  const status = stage === 'menu' ? document.getElementById('controller-status') : null
+  if (g || status) {
+    pad.poll(
+      stage === 'match',
+      stage === 'pause',
+      g?.state.phase === 'active',
+      g?.state.actors[id]?.slot ?? 0,
+    )
+    if (status && status.textContent !== pad.controllerStatus) status.textContent = pad.controllerStatus
+  }
   if (g && stage === 'match') {
     const s = g.state
     accumulator += Math.min(elapsed, 0.16)
     while (accumulator >= tick) {
       const before = s.phase,
         alive = s.actors[id].hp > 0
-      commands.set(id, s.phase === 'active' ? pad.read(s, id, tick) : idle())
+      commands.set(id, s.phase === 'active' ? pad.read(s, id, tick, profile.optic) : idle())
       g.advance(commands)
       if ((before !== 'active' && s.phase === 'active') || (!alive && s.actors[id].hp > 0))
         pad.sync(s.actors[id])

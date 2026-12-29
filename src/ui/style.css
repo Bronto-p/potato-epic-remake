@@ -1123,7 +1123,11 @@ dd {
 }
 
 .hud {
-  --btn: calc(clamp(46px, 8vmin, 64px) * var(--touch-scale));
+  --btn: clamp(
+    44px,
+    calc(clamp(46px, 8vmin, 64px) * var(--touch-scale)),
+    max(44px, calc((100cqh - 170px) / 3.53))
+  );
   --gap: clamp(8px, 2.8vmin, 28px);
   text-shadow: 0 2px 4px #07121ed9;
 }
@@ -1429,6 +1433,7 @@ dd {
   font-size: 0.82rem;
 }
 .thumbpad {
+  container-type: size;
   position: absolute;
   inset: 0;
   pointer-events: none;
@@ -1462,8 +1467,8 @@ dd {
 .stick {
   left: calc(var(--gap) + 0.36 * var(--btn));
   bottom: calc(var(--gap) + 0.36 * var(--btn));
-  width: calc(var(--btn) * 2.42);
-  height: calc(var(--btn) * 2.42);
+  width: max(116px, calc(var(--btn) * 2.42));
+  height: max(116px, calc(var(--btn) * 2.42));
   border-color: #e8f1f57a;
 }
 .stick i {
@@ -1583,7 +1588,7 @@ dd {
 @media (max-width: 600px), (max-aspect-ratio: 9/10) {
   .hud {
     --gap: 8px;
-    --btn: clamp(44px, calc(12vw * var(--touch-scale)), 55px);
+    --btn: clamp(44px, calc(12vw * var(--touch-scale)), clamp(44px, calc((100cqh - 213px) / 3.15), 55px));
   }
   .top-score {
     left: 50%;
@@ -1663,10 +1668,10 @@ dd {
     right: calc(var(--gap) + var(--btn) * 1.36);
   }
   .touch .jump {
-    bottom: calc(52px + var(--gap) + var(--btn) * 1.12);
+    bottom: calc(52px + var(--gap) + var(--btn) * 1.17);
   }
   .touch .crouch {
-    bottom: calc(50px + var(--gap));
+    bottom: calc(max(50px, var(--btn) + 2px) + var(--gap));
   }
   .touch .load {
     bottom: var(--gap);
@@ -1759,26 +1764,8 @@ dd {
 }
 @media (max-width: 600px), (max-aspect-ratio: 9/10) {
   .touch .stick {
-    left: calc(var(--gap) + 3px);
-    bottom: 55px;
-  }
-  .touch .stick .control:nth-child(1) {
-    top: -13%;
-  }
-  .touch .stick .control:nth-child(2) {
-    bottom: -12%;
-  }
-  .touch .stick .control:nth-child(3) {
-    left: -11%;
-  }
-  .touch .stick .control:nth-child(4) {
-    right: -11%;
-  }
-}
-@media (max-width: 600px), (max-aspect-ratio: 9/10) {
-  .touch .stick {
     left: 14px;
-    bottom: 61px;
+    bottom: calc(var(--btn) + 22px);
     width: max(114px, calc(var(--btn) * 2.42));
     height: max(114px, calc(var(--btn) * 2.42));
   }
@@ -2184,7 +2171,7 @@ dd {
     padding: 0.49rem 0.83rem;
   }
 }
-@media (max-width: 590px), (max-aspect-ratio: 9/10) {
+@media (max-width: 600px), (max-aspect-ratio: 9/10) {
   .missions {
     top: calc(var(--edge) + 64px);
   }
@@ -2225,7 +2212,7 @@ dd {
     white-space: normal;
   }
   .touch .use {
-    bottom: calc(58px + 2.15 * var(--btn));
+    bottom: calc(65px + 2.17 * var(--btn));
     right: var(--gap);
   }
   .touch .heal {
@@ -2234,7 +2221,7 @@ dd {
     left: var(--gap);
   }
 }
-@media (max-height: 435px) and (orientation: landscape) {
+@media (max-height: 435px) and (min-width: 601px) {
   .missions {
     top: calc(var(--edge) + 109px);
   }
@@ -2248,7 +2235,7 @@ dd {
     top: calc(var(--gap) + 3.65rem);
   }
 }
-@media (max-height: 530px) and (max-width: 590px) {
+@media (max-height: 530px) and (max-width: 600px) {
   .missions {
     top: calc(var(--edge) + 58px);
   }
@@ -2348,5 +2335,238 @@ dd {
   }
   .board-picker {
     gap: 4px;
+  }
+}
+
+/* Device calibration */
+.input-tabs,
+.preset-choices,
+.edit-keys {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 1rem;
+}
+.input-tabs {
+  position: sticky;
+  top: 0;
+  background: #192c3c;
+  z-index: 1;
+  padding-bottom: 0.55rem;
+}
+.input-tabs button,
+.edit-keys button,
+.preset-choices button {
+  background: #294455;
+  color: #edf8ff;
+  border-radius: 4px;
+  padding: 0.4rem 0.6rem;
+}
+.input-tabs button.selected,
+.preset-choices .chosen {
+  color: #ffe0a0;
+  background: #454437;
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.preset-choices {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.preset-choices button {
+  flex-direction: column;
+  padding: 1rem 3px 0.65rem;
+}
+.pad-diagram {
+  position: relative;
+  width: 85%;
+  max-width: 145px;
+  aspect-ratio: 1.86;
+  border: 2px solid #92c4d9;
+  border-radius: 8px;
+  background: #112532;
+}
+.pad-diagram i {
+  position: absolute;
+  display: block;
+  background: #63deca;
+  width: 14%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  box-shadow:
+    0 0 0 2px #183346,
+    0 0 0 3px #78e7cc;
+}
+.pad-diagram i:first-child {
+  left: 12%;
+  bottom: 17%;
+}
+.pad-diagram i:nth-child(2) {
+  right: 12%;
+  bottom: 17%;
+  background: var(--gold);
+}
+.pad-diagram i:nth-child(3) {
+  left: 12%;
+  top: 14%;
+  background: var(--gold);
+  width: 9%;
+}
+.pad-diagram i:nth-child(4) {
+  right: 12%;
+  top: 14%;
+  width: 9%;
+}
+.count2 i:nth-child(n + 3),
+.count3 i:nth-child(4) {
+  display: none;
+}
+.input-config > button {
+  min-width: 9rem;
+  justify-content: center;
+}
+.input-config > small {
+  display: block;
+  margin: 0.9rem 0 0.5rem;
+  color: #acd2e7;
+}
+.input-config .setting {
+  gap: 0.5rem;
+}
+.input-config .setting output {
+  min-width: 3.7rem;
+}
+.edit-keys {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.edit-keys button {
+  justify-content: space-between;
+  gap: 0.2rem;
+  text-align: left;
+  white-space: normal;
+}
+.edit-keys kbd {
+  text-align: center;
+  padding: 0.24em 0.4em;
+  border-radius: 4px;
+  min-width: 2rem;
+  background: #172a38;
+  box-shadow: 0 2px #0a1a23;
+  color: #97fae4;
+  font: 700 1em/1.5 system-ui;
+}
+.edit-keys .listening {
+  background: #755a2f;
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+.edit-keys .listening kbd {
+  color: #ffcf64;
+}
+.hud .alt-ads {
+  top: 33%;
+  right: var(--gap);
+  background: #18354e99;
+}
+.hud .alt-fire {
+  background: #7b432c90;
+  border-color: #ffca7c;
+}
+.touch.layout4 #feed {
+  right: calc(var(--gap) + var(--btn) + 7px);
+}
+.calibrate {
+  background:
+    linear-gradient(#0a192dba, #0c24368c),
+    repeating-linear-gradient(90deg, #fff1 0 1px, transparent 1px 24px),
+    repeating-linear-gradient(#fff1 0 1px, transparent 1px 24px);
+  pointer-events: auto;
+  touch-action: none;
+}
+.calibrate header {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  width: min(96%, 510px);
+}
+.calibrate header button {
+  padding: 0.48rem 0.8rem;
+  min-height: 44px;
+}
+.calibrate p {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  top: 59px;
+  white-space: nowrap;
+  font-size: 0.87rem;
+}
+.calibrate .control:active {
+  transform: none;
+}
+.calibrate .thumbpad > [data-control] {
+  cursor: move;
+  box-shadow:
+    0 0 0 1px #193943,
+    0 2px 9px #132738a6;
+}
+.calibrate .dragging {
+  background: #247f70e8;
+  border-color: #69ffcf;
+  z-index: 2;
+}
+.calibrate .dragging.blocked {
+  background: #8b2f24db;
+  border-color: #ff8557;
+}
+.calibrate .slot-guide {
+  position: absolute;
+  left: 50%;
+  bottom: 6px;
+  translate: -50% 0;
+  background: #102537af;
+  color: #e6f8fd;
+  padding: 0.7rem 1rem;
+  border-radius: 4px;
+}
+@media (max-width: 620px) {
+  .edit-keys {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    font-size: 0.91rem;
+  }
+  .edit-keys button {
+    padding: 0.32rem 0.5rem;
+  }
+  .calibrate header {
+    font-size: 0.94rem;
+    gap: 0.25rem;
+  }
+  .calibrate header button {
+    padding: 0.34rem 0.61rem;
+  }
+  .input-tabs button {
+    padding: 0.32rem 0.25rem;
+  }
+  .input-config .setting input {
+    width: 45%;
+  }
+}
+@media (max-height: 530px) {
+  .touch .alt-ads,
+  .touch .alt-fire {
+    top: max(101px, min(32%, calc(100% - var(--gap) - 3.53 * var(--btn) - 49px)));
+    width: 46px;
+    height: 46px;
+  }
+}
+@media (max-width: 600px) and (max-height: 530px) {
+  .touch.layout4 #feed {
+    display: none;
+  }
+  .touch .alt-ads,
+  .touch .alt-fire {
+    top: max(90px, min(32%, calc(100% - 114px - 3.17 * var(--btn))));
   }
 }
