@@ -10,12 +10,13 @@ const tint = new T.Color(),
   rot = new T.Quaternion(),
   vec = new T.Vector3(),
   euler = new T.Euler()
-const noise = (): T.DataTexture => {
+const noise = (strength = 1): T.DataTexture => {
   const src = new Uint8Array(128 * 128 * 4),
     rng = random(898)
   const coarse = Array.from({ length: 32 * 32 }, () => Math.floor(rng() * 40))
   for (let i = 0; i < 128 ** 2; i++) {
-    const v = 255 - Math.floor(rng() * 27) - coarse[Math.floor((i % 128) / 4) + Math.floor(i / 512) * 32]
+    const v =
+      255 - Math.floor(strength * (rng() * 27 + coarse[Math.floor((i % 128) / 4) + Math.floor(i / 512) * 32]))
     src.set([v, v, v, 255], 4 * i)
   }
   const t = new T.DataTexture(src, 128, 128)
@@ -30,10 +31,29 @@ const grain = noise()
 export const blockMat = new T.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.89 })
 export const modelMat = new T.MeshStandardMaterial({
   vertexColors: true,
-  map: grain,
-  roughness: 0.58,
-  metalness: 0.08,
+  map: noise(0.48),
+  roughness: 0.52,
+  metalness: 0.12,
 })
+// A narrow polished lip catches the light on close-up voxel tools and gear.
+// Filter subpixel edges to avoid a flickering outline on distant characters.
+modelMat.onBeforeCompile = (shader) => {
+  shader.vertexShader =
+    'attribute vec4 faceMetric; varying vec4 modelFace;\n' +
+    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n modelFace=faceMetric;')
+  shader.fragmentShader =
+    'varying vec4 modelFace;\n' +
+    shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      '#include <color_fragment>\n' +
+        'vec2 facePx = max(vec2(.00001),fwidth(modelFace.xy));' +
+        'vec2 distEdge = min(modelFace.xy,modelFace.zw-modelFace.xy);' +
+        'float edgeFade=1.-smoothstep(.0014,.0054,max(facePx.x,facePx.y));' +
+        'float worn=1.-smoothstep(.0002,.0018,min(distEdge.x,distEdge.y));' +
+        'float lip=clamp(worn*edgeFade,0.,1.);' +
+        'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.65,.69),lip*.22);',
+    )
+}
 export const unlit = new T.MeshBasicMaterial({ vertexColors: true })
 export const paneMat = new T.MeshPhysicalMaterial({
   vertexColors: true,
@@ -43,6 +63,10 @@ export const paneMat = new T.MeshPhysicalMaterial({
   depthWrite: false,
 })
 const shared = new Set<T.Material>([blockMat, modelMat, unlit, paneMat])
+export function share<M extends T.Material>(material: M): M {
+  shared.add(material)
+  return material
+}
 
 // Emit a static mesh for an entire part. Only independently animated parts need separate draws.
 export class Blocks {
@@ -108,18 +132,35 @@ export class Blocks {
       Math.atan2(dx, dz),
     )
   }
-  geometry() {
+  geometry(surface = false) {
     const geo = new T.BufferGeometry()
     geo.setAttribute('position', new T.Float32BufferAttribute(this.p, 3))
     geo.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(this.c, 3))
     geo.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2))
+    if (surface) {
+      const uv = geo.getAttribute('uv')
+      const attr = new Float32Array(uv.count * 4)
+      for (let n = 0; n < uv.count; n += 4) {
+        const w = Math.abs(this.uv[n * 2] - this.uv[(n + 1) * 2]) * 5.6
+        const h = Math.abs(this.uv[n * 2 + 1] - this.uv[(n + 2) * 2 + 1]) * 5.6
+        for (let j = 0; j < 4; j++) {
+          const k = n + j
+          attr[k * 4] = unitUv.getX(k % 24) * w
+          attr[k * 4 + 1] = unitUv.getY(k % 24) * h
+          attr[k * 4 + 2] = w
+          attr[k * 4 + 3] = h
+          uv.setXY(k, this.uv[k * 2] * 8.2, this.uv[k * 2 + 1] * 8.2)
+        }
+      }
+      geo.setAttribute('faceMetric', new T.BufferAttribute(attr, 4))
+    }
     geo.setIndex(this.i)
     geo.computeBoundingSphere()
     return geo
   }
   mesh(parent: T.Object3D, material: T.Material = blockMat, shadows = true) {
-    const m = new T.Mesh(this.geometry(), material)
+    const m = new T.Mesh(this.geometry(material === modelMat), material)
     m.castShadow = shadows
     m.receiveShadow = material !== unlit
     parent.add(m)

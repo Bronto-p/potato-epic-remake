@@ -30,8 +30,13 @@ function fox(parent: T.Object3D, skin: number, team: number) {
     b.box(side * 0.253, -0.072, 0.146, 0.126, 0.111, 0.234, 0xffd19a)
     b.box(side * 0.28, -0.056, 0.086, 0.105, 0.07, 0.163, cream)
     b.box(side * 0.227, -0.115, 0.18, 0.119, 0.081, 0.167, cream)
-    b.box(side * 0.13, 0.003, 0.246, 0.054, 0.088, 0.027, 0x1b2532)
-    b.box(side * 0.127, 0.036, 0.262, 0.016, 0.022, 0.01, cream)
+    b.box(side * 0.13, 0.007, 0.246, 0.061, 0.094, 0.027, 0x0a1523)
+    b.box(side * 0.13, -0.021, 0.262, 0.038, 0.018, 0.009, 0xaa6738)
+    r.box(side * 0.121, 0.031, 0.264, 0.019, 0.021, 0.009, 0xfffcde)
+    b.box(side * 0.206, 0.02, 0.246, 0.052, 0.028, 0.018, 0xffb35c, 0, 0, -side * 0.07)
+    b.box(side * 0.217, -0.011, 0.25, 0.091, 0.035, 0.01, 0xffd593)
+    b.box(side * 0.247, -0.046, 0.24, 0.093, 0.017, 0.072, 0xffedcd)
+    b.box(side * 0.25, 0.075, 0.236, 0.082, 0.026, 0.019, 0xd0622a)
     b.box(side * 0.136, 0.076, 0.254, 0.106, 0.026, 0.025, ear, 0, 0, side * 0.1)
     b.box(x, 0.274, -0.023, 0.166, 0.15, 0.131, fur, 0, 0, -side * 0.12)
     b.box(x + side * 0.029, 0.367, -0.023, 0.112, 0.108, 0.113, fur)
@@ -62,6 +67,13 @@ function fox(parent: T.Object3D, skin: number, team: number) {
     r.box(side * 0.123 - 0.044, 0.199, 0.338, 0.021, 0.024, 0.005, 0xd3fff2)
     r.box(side * 0.128 + 0.04, 0.168, 0.338, 0.061, 0.008, 0.005, 0x39dad9)
   }
+  for (const side of [-1, 1]) {
+    b.box(0.267 * side, 0.192, 0.282, 0.031, 0.089, 0.045, s.accent)
+    b.box(0.269 * side, 0.203, 0.305, 0.011, 0.02, 0.006, ink)
+    b.box(0.211 * side, 0.266, 0.168, 0.072, 0.013, 0.038, light)
+    b.box(0.08 * side, 0.257, 0.196, 0.038, 0.02, 0.091, ink)
+  }
+  b.box(-0.027, -0.076, 0.363, 0.044, 0.011, 0.003, 0x52545d)
   b.box(0, 0.183, 0.326, 0.038, 0.052, 0.031, light)
   b.beam([-0.326, -0.018, 0.016], [-0.2, -0.157, 0.329], 0.02, ink)
   b.box(-0.175, -0.167, 0.335, 0.073, 0.047, 0.041, web)
@@ -86,6 +98,10 @@ function leg(parent: T.Object3D, side: number, skin: number) {
   b.box(0, -0.734, 0.066, 0.246, 0.073, 0.427, 0x151e2a)
   b.box(0, -0.707, 0.278, 0.241, 0.021, 0.034, skins[skin].accent)
   for (let k = 0; k < 3; k++) b.box(0, -0.549 - k * 0.029, 0.139, 0.151, 0.014, 0.029, light)
+  b.box(0, -0.694, 0.277, 0.108, 0.031, 0.023, 0x363f4b)
+  b.box(0, -0.301, 0.184, 0.078, 0.033, 0.019, 0x566873)
+  for (let i = -1; i <= 1; i++) b.box(i * 0.067, -0.745, 0.274, 0.043, 0.018, 0.027, 0x544e41)
+  b.box(side * 0.1, -0.152, 0.027, 0.061, 0.039, 0.208, web)
   b.mesh(g, modelMat)
   return g
 }
@@ -172,6 +188,18 @@ export function makeAgent(
     for (let k = 0; k < 3; k++)
       body.box(grip[0], grip[1] + 0.037 - 0.036 * k, grip[2] + 0.068, 0.105, 0.024, 0.016, web)
   }
+  // Shoulder tags, webbing and utility fasteners are part of the same mesh.
+  for (const side of [-1, 1]) {
+    body.box(side * 0.353, 0.162, 0.149, 0.126, 0.026, 0.019, ink)
+    for (let k = 0; k < 3; k++)
+      body.box(side * (0.311 + 0.031 * k), 0.16, 0.164, 0.015, 0.021, 0.009, s.accent)
+    body.box(side * 0.204, -0.255, 0.218, 0.057, 0.084, 0.029, ink)
+    body.box(side * 0.202, -0.231, 0.233, 0.045, 0.023, 0.012, light)
+    body.box(side * 0.324, -0.032, 0.169, 0.039, 0.072, 0.014, s.helmet, 0, 0, 0.48 * side)
+    body.box(side * 0.372, -0.1, 0.209, 0.037, 0.066, 0.13, s.accent)
+  }
+  body.box(0, -0.294, 0.239, 0.064, 0.045, 0.017, ink)
+  body.box(0.23, -0.212, 0.132, 0.092, 0.14, 0.142, s.body)
   body.mesh(upper, modelMat)
   decals.mesh(upper, unlit, false)
   const rifle = makeWeapon(upper, gun, finish, optics)
@@ -204,11 +232,11 @@ export function makeAgent(
     upper.rotation.x = -pitch * 0.38 + 0.09 * motion - crouch * -0.08
     upper.rotation.z = swing * 0.037
     head.rotation.x = -pitch * 0.6 + breath * 0.018 + (menu ? 0.042 : 0)
-    head.rotation.y = menu ? 0.17 + Math.sin(time * 0.82) * 0.081 : 0
+    head.rotation.y = menu ? 0.26 + Math.sin(time * 0.82) * 0.119 : 0
     rifle.root.rotation.z = combat ? 0 : 0.16 + breath * 0.012 + gunKick * 0.9
     rifle.root.position.z = (combat ? 0.29 : 0.443) - gunKick * 0.21
     rifle.flash.visible = gunKick > 0.09
-    hips.rotation.y = menu ? -0.21 : 0
+    hips.rotation.y = menu ? -0.29 : 0
     legs.forEach((l) => {
       l.scale.y = 1 - crouch * 0.39
       l.position.y = 0.772 - crouch * 0.43

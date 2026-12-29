@@ -1,3 +1,4 @@
+import { rangeDetail } from './details'
 import * as T from 'three'
 import { Blocks, group, label, unlit } from './blocks'
 import { type Field } from '../core/maps'
@@ -109,12 +110,38 @@ export function landmarks(parent: T.Group, f: Field) {
     // Open firing gallery, non-colliding sun shade and luminous lane indicators.
     b.box(0, 3.78, 17.65, w * 2 + 0.6, 0.52, 10, navy)
     for (let x = -10; x <= 10; x += 5) {
+      rangeDetail(b, lit, x, 13)
+      for (let i = -3; i <= 3; i++) {
+        b.box(x + 0.61 * i, 2.939, 13.131, 0.553, 0.248, 0.038, 0x273b4d)
+        b.box(x + 0.61 * i, 2.932, 13.156, 0.441, 0.09, 0.019, 0x132f3d)
+        if (Math.abs(i) > 1) lit.box(x + 0.61 * i, 2.93, 13.171, 0.26, 0.034, 0.022, 0xffce77)
+      }
+      b.box(x, 2.78, 13.148, 4.89, 0.061, 0.058, 0x192d40)
+      for (const side of [-1, 1]) {
+        b.box(x + side * 2.26, 3.345, 14.7, 0.105, 0.22, 3.2, navy)
+        b.box(x + side * 2.26, 3.222, 14.7, 0.08, 0.045, 3.02, amber)
+      }
       b.box(x, 3.45, 15.6, 3.9, 0.26, 0.64, gray)
       lit.box(x, 3.275, 15.6, 3.65, 0.092, 0.55, 0xfff3c5)
       b.box(x, 2.93, 12.95, 4.89, 0.41, 0.35, 0x344752)
       b.box(x, 2.71, 12.95, 4.9, 0.08, 0.36, amber)
     }
     for (const x of [-7.5, -2.5, 2.5, 7.5]) {
+      for (let n = 0; n < 3; n++) {
+        const z = 13.945 + 1.09 * n
+        b.box(x, 1.204, z, 0.263, 2.221, 1.026, 0x455e71)
+        for (const side of [-1, 1]) {
+          const m = x + 0.137 * side
+          b.box(m, 0.756, z, 0.022, 0.049, 0.821, 0xff904e)
+          b.box(m, 1.427, z, 0.012, 1.18, 0.92, 0x3a515e)
+          for (let k = 0; k < 5; k++)
+            b.box(m + side * 0.014, 1.92 - k * 0.073, z, 0.013, 0.023, 0.662, 0x213644)
+          b.box(m + side * 0.013, 1.069, z, 0.028, 0.103, 0.44, 0x223945)
+          for (let j = 0; j < 3; j++)
+            b.box(m + side * 0.031, 1.069, z - 0.16 + j * 0.085, 0.011, 0.072, 0.049, amber)
+          for (const end of [-1, 1]) b.box(m, 1.267, z + 0.483 * end, 0.027, 2.16, 0.032, navy)
+        }
+      }
       b.box(x, 2.78, 13.66, 0.18, 1.3, 0.17, gray)
       b.box(x, 3.45, 17.2, 0.25, 0.32, 9.3, gray)
       lit.box(x, 2.07, 13.2, 0.29, 0.23, 0.49, 0x6af7dc)

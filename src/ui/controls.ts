@@ -1,5 +1,5 @@
 import { canonical, PadState, readPad, scopeFactor, type Device } from '../core/bindings'
-import { guns, opticsZoom } from '../core/gear'
+import { guns, zoomOf } from '../core/gear'
 import { clamp, flat, wrap } from '../core/math'
 import { type State } from '../core/arena'
 import { fields } from '../core/maps'
@@ -356,7 +356,7 @@ export class Input {
     const now = performance.now(),
       down = (key: string) => Number(this.keys.has(key) || (this.floor.get(key) ?? 0) > now)
     const me = s.actors[id]
-    this.magnification = optic === 1 ? guns[me.gear[me.slot].gun].zoom : opticsZoom[optic]
+    this.magnification = zoomOf(guns[me.gear[me.slot].gun], optic)
     const gamepad = this.padReady ? this.gamepad.current : null
     const gain = dt * (this.zoom ? scopeFactor(this.device, this.magnification) : 1)
     const speed = this.device.turn * 0.032

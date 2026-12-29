@@ -1,3 +1,4 @@
+import { waterfront } from './harbor'
 import { landmarks } from './landmarks'
 import * as T from 'three'
 import { Blocks, group, label, unlit, paneMat } from './blocks'
@@ -13,9 +14,13 @@ const iron = 0x253441,
 function sky(root: T.Group, theme: Theme, lobby: boolean) {
   const night = theme === 'ice',
     dusk = theme === 'mesa' || lobby
-  const horizon = new T.Color(night ? 0x6f9ac7 : dusk ? 0xffc581 : 0xe2f6f0)
-  const zenith = new T.Color(night ? 0x101f52 : dusk ? 0x2e7cae : 0x2186cb)
-  const dir = new T.Vector3(lobby ? -0.6 : -0.85, night ? 0.42 : dusk ? 0.255 : 0.65, -1).normalize()
+  const horizon = new T.Color(night ? 0x6f9ac7 : lobby ? 0xffc391 : dusk ? 0xffb87c : 0xc7e4f3)
+  const zenith = new T.Color(night ? 0x101f52 : lobby ? 0x395e9c : dusk ? 0x2e7cae : 0x1e78bb)
+  const dir = new T.Vector3(
+    lobby ? 0.154 : -0.85,
+    night ? 0.42 : lobby ? 0.177 : dusk ? 0.255 : 0.65,
+    -1,
+  ).normalize()
   const mat = new T.ShaderMaterial({
     side: T.BackSide,
     depthWrite: false,
@@ -25,16 +30,22 @@ function sky(root: T.Group, theme: Theme, lobby: boolean) {
       high: { value: zenith },
       sun: { value: dir },
       dark: { value: night ? 1 : 0 },
+      harbor: { value: lobby ? 1 : 0 },
     },
     vertexShader: `varying vec3 world;
     void main(){ world=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
-    fragmentShader: `varying vec3 world; uniform vec3 low,high,sun; uniform float dark;
+    fragmentShader: `varying vec3 world; uniform vec3 low,high,sun; uniform float dark,harbor;
       void main(){
         vec3 d=normalize(world);
         vec3 color=mix(low,high,smoothstep(-.07,.43,d.y));
         float h=distance(sun,d);
+        float grad=smoothstep(.02,.36,d.y);
+        vec3 rose=mix(vec3(1.,.53,.26),vec3(.95,.23,.094),smoothstep(.02,.129,d.y));
+        vec3 sunset=mix(rose,high,grad);
+        sunset+=vec3(.6,.22,.05)*exp(-h*4.);
+        color=mix(color,sunset,harbor);
         vec3 warm=mix(vec3(1.,.61,.28),vec3(.45,.88,1.),dark);
-        color+=warm*(.38*exp(-h*4.7)+.87*exp(-h*16.)+2.*(1.-smoothstep(.051,.054,h)));
+        color+=warm*(.28*exp(-h*4.7)+.82*exp(-h*16.)+2.*(1.-smoothstep(.033,.036,h)));
         float wave=sin(6.8*d.x+3.6*d.z+.4*sin(13.*d.y))*.11;
         color+=dark*vec3(.03,.32,.22)*exp(-11.*abs(d.y-.39-wave))*(.7+.3*cos(d.x*82.));
         gl_FragColor=vec4(color,1.);
@@ -124,7 +135,8 @@ function vista(parent: T.Group, theme: Theme, lobby: boolean, large: boolean) {
     c = new Blocks(),
     snow = theme === 'ice',
     desert = theme === 'mesa'
-  const rng = random(24890)
+  const rng = random(24890),
+    panes = random(581)
   const islands = desert
     ? [0x9c6653, 0xb58065, 0xd8a378]
     : snow
@@ -135,7 +147,7 @@ function vista(parent: T.Group, theme: Theme, lobby: boolean, large: boolean) {
       rad = 69 + rng() * 23
     const x = rad * Math.sin(angle),
       z = rad * Math.cos(angle)
-    const ht = 2 + Math.pow(rng(), 2) * 22,
+    const ht = 2 + Math.pow(rng(), 2) * (lobby ? 11 : 22),
       wide = 9 + rng() * 14
     for (let j = 0; j < 3; j++) {
       const w = wide * (1 - j * 0.25)
@@ -153,7 +165,7 @@ function vista(parent: T.Group, theme: Theme, lobby: boolean, large: boolean) {
     if (i % 3 === 0 && !desert) pine(b, x, ht - 3, z, 3 + rng() * 4, snow)
     if (i % 2 === 0) {
       const cx = x * 0.86,
-        cy = 14 + rng() * 19,
+        cy = (lobby ? 19 : 14) + rng() * 19,
         cz = z * 0.86
       for (let k = 0; k < 5; k++)
         c.box(
@@ -169,12 +181,38 @@ function vista(parent: T.Group, theme: Theme, lobby: boolean, large: boolean) {
   }
   for (let i = 0; i < 24; i++) {
     const x = -62 + i * 5.2,
-      h = 3 + rng() * 13,
+      h = 3 + rng() * (lobby && Math.abs(x - 9) < 8 ? 5.5 : 13),
       z = -54 - rng() * 7
-    b.box(x, h / 2 - 2, z, 4 + rng() * 5, h, 4, snow ? 0x58798e : desert ? 0xbb805d : 0x728d9e)
+    b.box(
+      x,
+      h / 2 - 2,
+      z,
+      4 + rng() * 5,
+      h,
+      4,
+      snow ? 0x58798e : desert ? 0xbb805d : lobby ? 0x394c68 : 0x618494,
+    )
     b.box(x, h - 1.8, z, 3.45, 0.48, 3, cream)
-    for (let j = 0; j < h - 2; j += 2)
-      b.box(x, h - 3.1 - j, z + 2.07, 3.62, 0.51, 0.082, snow ? 0xffc373 : 0x486a78)
+    for (let j = 0; j < h - 2; j += 1.74) {
+      b.box(x, h - 3.02 - j, z + 2.06, 3.68, 0.64, 0.082, snow ? 0xd2965d : lobby ? 0x13253c : 0x426a78)
+      if (lobby || snow)
+        for (let k = 0; k < 4; k++) {
+          b.box(
+            x - 1.37 + k * 0.91,
+            h - 3.04 - j,
+            z + 2.11,
+            0.72,
+            0.47,
+            0.052,
+            panes() < 0.37 ? 0xffc774 : 0x153654,
+          )
+        }
+    }
+    if (i % 2 === 0) {
+      b.box(x + 0.56, h - 1.32, z, 1.34, 0.78, 1.69, iron)
+      b.box(x + 0.55, h - 0.59, z, 0.12, 1.73, 0.12, iron)
+      b.box(x + 0.55, h + 0.34, z, 0.185, 0.195, 0.18, 0xfa4f36)
+    }
   }
   if (theme === 'port' || theme === 'range') {
     crane(b, -29, -2, large ? -47 : -38, 1.35, 1)
@@ -414,7 +452,7 @@ function hangar(parent: T.Group) {
       'port',
     )
   crane(b, 8.1, -1.96, -13, 0.48, -1)
-  crane(b, -10, -1.9, -19, 0.51, 1)
+  crane(b, -11.28, -1.9, -19, 0.51, 1)
   b.mesh(parent)
   return deck(parent)
 }
@@ -424,16 +462,17 @@ export function scenery(parent: T.Scene, f: Field, lobby = false) {
   const { horizon } = sky(root, theme, lobby)
   const night = theme === 'ice'
   const sea = water(root, night)
+  const harbor = lobby ? waterfront(root) : null
   parent.background = horizon
-  parent.fog = new T.FogExp2(horizon, lobby ? 0.016 : 0.0158)
+  parent.fog = new T.FogExp2(lobby ? 0xffb270 : horizon, lobby ? 0.0126 : 0.0141)
   const hemi = new T.HemisphereLight(
-    night ? 0xa6dcff : 0xddf2ff,
-    night ? 0x827db0 : 0xffd7bd,
-    night ? 1.28 : lobby ? 1.8 : 1.68,
+    night ? 0xa6dcff : lobby ? 0xd7ecff : 0xd8eeff,
+    night ? 0x827db0 : lobby ? 0xb9a1a4 : 0xf5d5bc,
+    night ? 1.28 : lobby ? 1.38 : 1.56,
   )
   const sun = new T.DirectionalLight(
     night ? 0xa8d9ff : lobby ? 0xffecd9 : 0xffedcc,
-    night ? 1.9 : lobby ? 3.05 : 2.45,
+    night ? 1.9 : lobby ? 3.36 : 2.65,
   )
   sun.position.set(-19, lobby ? 16 : 27, lobby ? 24 : 14)
   sun.castShadow = true
@@ -451,7 +490,7 @@ export function scenery(parent: T.Scene, f: Field, lobby = false) {
   sun.shadow.normalBias = lobby ? 0.009 : 0.025
   sun.shadow.bias = -0.00018
   sun.shadow.radius = 2
-  const rim = new T.DirectionalLight(night ? 0x44bbff : 0xffc185, lobby ? 1.89 : 0.69)
+  const rim = new T.DirectionalLight(night ? 0x44bbff : lobby ? 0xffaf61 : 0xffc185, lobby ? 3.19 : 0.69)
   rim.position.set(4, 5, -8)
   root.add(hemi, sun, rim)
   vista(root, theme, lobby, f.length > 60)
@@ -522,6 +561,7 @@ export function scenery(parent: T.Scene, f: Field, lobby = false) {
     reflection,
     update(t: number) {
       animateLandmarks?.(t)
+      harbor?.(t)
       sea.material.uniforms.time.value = t
       gulls.forEach((g, i) => {
         g.position.x = ((i * 1.81 + t * 0.72 + 17) % 50) - 25

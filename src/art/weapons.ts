@@ -1,6 +1,7 @@
+import { fineParts, flare } from './details'
 import * as T from 'three'
 import { Blocks, group, modelMat, unlit } from './blocks'
-import { guns, patterns } from '../core/gear'
+import { guns, patterns, hasTube, isIron } from '../core/gear'
 import { random } from '../core/math'
 const metal = 0x354253,
   black = 0x151f2a,
@@ -108,14 +109,14 @@ export function makeWeapon(parent: T.Object3D, index: number, finish = 0, optics
     body.box(0, 0.11, -0.067, 0.066, 0.019, 0.265, black)
     for (let i = 0; i < 13; i++) body.box(0, 0.119, 0.043 - i * 0.02, 0.071, 0.012, 0.012, edge)
     // Mechanically distinct iron, open reflex and telescopic sights.
-    if (!optics || (sg && optics === 1)) {
+    if (isIron(cfg, optics)) {
       for (const s of [-1, 1]) {
         body.box(s * 0.026, 0.142, 0.026, 0.015, 0.05, 0.018, black)
         paint.box(s * 0.026, 0.154, 0.036, 0.009, 0.01, 0.003, 0xffd888)
       }
       body.box(0, 0.117, -fore, 0.014, 0.119, 0.013, black)
       paint.box(0, 0.17, -fore + 0.008, 0.012, 0.012, 0.004, 0x72ffdb)
-    } else if (optics >= 3 || (sniper && optics === 1)) {
+    } else if (hasTube(cfg, optics)) {
       body.box(0, 0.157, -0.089, 0.061, 0.089, 0.14, metal)
       body.box(0, 0.201, -0.073, 0.091, 0.091, 0.305, black)
       for (const z of [-0.215, -0.139, 0.04, 0.082]) body.box(0, 0.201, z, 0.117, 0.115, 0.049, metal)
@@ -137,6 +138,10 @@ export function makeWeapon(parent: T.Object3D, index: number, finish = 0, optics
       paint.box(0.037, 0.144, -0.024, 0.022, 0.007, 0.005, 0x60ffb3)
     }
   }
+  const slide = arms && !blade ? fineParts(root, body, paint, cfg, optics, color) : null
+  const support = arms && !blade ? group(root) : null
+  const offhand = new Blocks(),
+    watch = new Blocks()
   if (arms) {
     // Weapon-local hands and sleeves keep grip and sights registered throughout recoil.
     const glove = 0x273341,
@@ -149,17 +154,21 @@ export function makeWeapon(parent: T.Object3D, index: number, finish = 0, optics
     if (!blade) {
       const z = pistol ? -0.02 : -fore + 0.09
       const x = pistol ? -0.063 : -0.045
-      body.box(x, -0.046, z, 0.112, 0.127, 0.153, glove)
-      body.box(-0.075, -0.02, z + 0.057, 0.062, 0.096, 0.053, material, -0.4)
+      offhand.box(x, -0.046, z, 0.112, 0.127, 0.153, glove)
+      offhand.box(-0.075, -0.02, z + 0.057, 0.062, 0.096, 0.053, material, -0.4)
       for (let k = 0; k < 4; k++)
-        body.box(-0.031, -0.081, z + 0.035 - k * 0.025, 0.115, 0.048, 0.021, material)
-      body.beam([x - 0.022, -0.061, z], [-0.229, -0.222, z + 0.18], 0.114, material)
-      body.beam([-0.213, -0.208, z + 0.16], [-0.449, -0.333, 0.227], 0.168, 0x3e5260)
-      body.box(-0.193, -0.181, z + 0.139, 0.155, 0.15, 0.078, rubber, 0.69, -0.64)
-      body.box(-0.223, -0.203, z + 0.173, 0.172, 0.167, 0.035, 0xe18543, 0.62, -0.64)
-      body.box(-0.281, -0.177, z + 0.168, 0.078, 0.051, 0.088, black, 0.61, -0.74)
-      paint.box(-0.282, -0.154, z + 0.183, 0.06, 0.008, 0.067, 0x65e6dc, 0.6, -0.74)
+        offhand.box(-0.031, -0.081, z + 0.035 - k * 0.025, 0.115, 0.048, 0.021, material)
+      offhand.beam([x - 0.022, -0.061, z], [-0.229, -0.222, z + 0.18], 0.114, material)
+      offhand.beam([-0.213, -0.208, z + 0.16], [-0.449, -0.333, 0.227], 0.168, 0x3e5260)
+      offhand.box(-0.193, -0.181, z + 0.139, 0.155, 0.15, 0.078, rubber, 0.69, -0.64)
+      offhand.box(-0.223, -0.203, z + 0.173, 0.172, 0.167, 0.035, 0xe18543, 0.62, -0.64)
+      offhand.box(-0.281, -0.177, z + 0.168, 0.078, 0.051, 0.088, black, 0.61, -0.74)
+      watch.box(-0.282, -0.154, z + 0.183, 0.06, 0.008, 0.067, 0x65e6dc, 0.6, -0.74)
     }
+  }
+  if (support) {
+    offhand.mesh(support, modelMat, false)
+    watch.mesh(support, unlit, false)
   }
   body.mesh(root, modelMat)
   if (paint.size) paint.mesh(root, unlit, false)
@@ -178,7 +187,8 @@ export function makeWeapon(parent: T.Object3D, index: number, finish = 0, optics
       )
     }
     fire.mesh(flash, unlit, false)
+    if (arms) flare(flash)
   }
   flash.visible = false
-  return { root, flash, magazine, blade }
+  return { root, flash, magazine, blade, slide, support, gripToMag: pistol ? 0.065 : fore - 0.25 }
 }

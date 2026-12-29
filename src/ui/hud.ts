@@ -1,9 +1,10 @@
+import { scopeMarkup } from './lens'
 import { salvageGoods, skills } from '../core/operations'
 import { bag, shop } from './career'
-import { type GameEvent, type State, modes, training, roundBased } from '../core/arena'
-import { guns, opticsZoom } from '../core/gear'
+import { type GameEvent, type State, modes, training, roundBased, cameraActor, trace } from '../core/arena'
+import { guns, throughScope, zoomOf } from '../core/gear'
 import { fields } from '../core/maps'
-import { timeLabel, clamp, flat, wrap } from '../core/math'
+import { timeLabel, clamp, flat, wrap, fwd } from '../core/math'
 import { type Preferences } from '../core/settings'
 import { applyLayout, fingers, touchButtons } from './touch'
 import { displayCode, type Device } from '../core/bindings'
@@ -15,6 +16,8 @@ export class Hud {
   private el: HTMLElement
   private refs: Record<string, HTMLElement> = {}
   private damage = 0
+  private bearing = 0
+  private rangeUpdate = 0
   private hit = 0
   private notice = 0
   private logTime = 0
@@ -45,6 +48,8 @@ export class Hud {
     const hands = fingers(device, p)
     const pad = touch ? touchButtons(hands, interaction, !!s.salvage) : ''
     parent.innerHTML = `<div class="hud ui ${touch ? 'touch layout' + hands : 'keys'}" style="--touch-scale:${p.touchSize}">
+      ${scopeMarkup}
+      <div class="bearing" id="bearing"><i></i></div>
       <div class="top-score" data-control="board"><strong id="blue"></strong><div><span id="clock"></span><small id="mode"></small></div><strong id="red"></strong></div>
       <div class="hud-tools">${btn('pause', '', 'pause', 'small', '暂停')}</div>
       <div id="armor"></div><div id="store"></div>
@@ -66,7 +71,11 @@ export class Hud {
   }
   onEvent(e: GameEvent, s: State, id: number) {
     if (e.type !== 'shot') return
-    if (e.hit === id) this.damage = 0.35
+    if (e.hit === id) {
+      this.damage = 0.56
+      const me = s.actors[id]
+      this.bearing = Math.atan2(e.from.x - me.x, me.z - e.from.z)
+    }
     if (e.by === id && e.hit >= 0) {
       this.hit = 0.17
       this.refs.marker.style.color = e.down ? '#ff8546' : e.head ? '#ffd143' : 'white'
@@ -249,10 +258,26 @@ export class Hud {
         )
         .join('')
     }
-    this.el.classList.toggle(
-      'scoped',
-      me.ads > 0.85 && !prefs.third && (optic === 1 ? g.zoom : opticsZoom[optic]) > 2.4,
-    )
+    const spectator = cameraActor(s, id)
+    const weapon = guns[spectator.gear[spectator.slot].gun]
+    const magnified = throughScope(weapon, optic, spectator.ads, prefs.third)
+    this.el.classList.toggle('scoped', magnified)
+    if (magnified) {
+      this.rangeUpdate -= dt
+      if (this.rangeUpdate <= 0) {
+        this.rangeUpdate = 0.095
+        this.text('optic-name', zoomOf(weapon, optic) + '×')
+        const { dist } = trace(
+          fields[s.options.map],
+          s,
+          spectator,
+          fwd(spectator.yaw, spectator.pitch + spectator.kick),
+        )
+        this.text('range-meter', dist >= weapon.range ? '— m' : Math.max(1, Math.round(dist)) + ' m')
+      }
+    } else this.rangeUpdate = 0
+    this.refs.bearing.style.opacity = String(clamp(this.damage / 0.23, 0, 1))
+    if (this.damage > 0) this.refs.bearing.style.transform = 'rotate(' + wrap(this.bearing - me.yaw) + 'rad)'
     let banner = ''
     if (s.phase === 'count') banner = fields[s.options.map].name + '　' + Math.ceil(s.time)
     else if (s.phase === 'break')

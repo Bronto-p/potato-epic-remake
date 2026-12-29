@@ -1311,20 +1311,77 @@ dd {
   background: radial-gradient(ellipse, transparent 32%, #ff452643 60%, #9b1512c9 87%);
   opacity: 0;
 }
-.scoped::before {
-  content: '';
-  width: 76vmin;
-  height: 76vmin;
-  border: 6px solid #12202c;
-  border-radius: 50%;
+.lens,
+.bearing {
+  pointer-events: none;
   position: absolute;
-  top: 50%;
-  left: 50%;
+  top: calc(50% + (var(--bottom) - var(--top)) / 2);
+  left: calc(50% + (var(--right) - var(--left)) / 2);
   translate: -50% -50%;
-  box-shadow: 0 0 0 100vmax #0a1927db;
+}
+.lens {
+  display: none;
+  width: 81vmin;
+  height: 81vmin;
+  border-radius: 50%;
+  border: max(4px, 0.8vmin) solid #101c28;
+  outline: 2px solid #587077;
+  box-shadow:
+    0 0 0 1.6vmin #1e3041,
+    0 0 0 2.1vmin #090e16,
+    0 0 0 100vmax #050911e3,
+    inset 0 0 3vmin #0e273dc9;
   background:
-    linear-gradient(#08141e99, #08141e99) center/100% 1px no-repeat,
-    linear-gradient(#08141e99, #08141e99) center/1px 100% no-repeat;
+    radial-gradient(ellipse at 32% 18%, #ceffff23, transparent 33%),
+    radial-gradient(circle, transparent 47%, #2b97ae10 59%, #04162985 74%);
+}
+.lens svg {
+  width: 100%;
+  height: 100%;
+}
+.lens span {
+  position: absolute;
+  bottom: 22%;
+  font:
+    bold max(10px, 1.95vmin) ui-monospace,
+    monospace;
+  background: #102334ae;
+  color: #ddfff7;
+  border-radius: 2px;
+  padding: 0.14em 0.35em;
+}
+#optic-name {
+  left: 27%;
+}
+#range-meter {
+  right: 27%;
+  font-variant-numeric: tabular-nums;
+}
+.scoped .lens {
+  display: block;
+}
+.scoped #reticle {
+  display: none;
+}
+.bearing {
+  width: 27vmin;
+  aspect-ratio: 1;
+  opacity: 0;
+}
+.bearing i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: conic-gradient(
+    from -30deg,
+    transparent,
+    #ff4811 7%,
+    #ffeb9a 8.3%,
+    #ff4811 9%,
+    transparent 16.66%
+  );
+  mask-image: radial-gradient(closest-side, transparent 86%, #000 89%);
 }
 .status,
 .ammo,
@@ -2569,4 +2626,8 @@ dd {
   .touch .alt-fire {
     top: max(90px, min(32%, calc(100% - 114px - 3.17 * var(--btn))));
   }
+}
+
+.hud.practice.scoped #tip {
+  display: none;
 }
