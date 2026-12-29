@@ -3,6 +3,8 @@ import { WebSocketServer, WebSocket } from 'ws'
 import { Rooms, type Peer } from './rooms'
 import { readMessage } from './input'
 import { RULE_HZ } from '../src/core/arena'
+import { compactFrame, frameProtocol } from '../src/core/wire'
+import type { Frame } from '../src/core/protocol'
 
 export interface ServiceOptions {
   port: number
@@ -40,6 +42,10 @@ export function createService(options: ServiceOptions) {
     clients.handleUpgrade(req, socket, head, (ws) => clients.emit('connection', ws, req))
   })
   const alive = new WeakSet<WebSocket>()
+  // Each snapshot is immutable during the synchronous room fan-out. Serialize
+  // a frame only once per negotiated format, independent of the player count.
+  const compact = new WeakMap<Frame, string>()
+  const legacy = new WeakMap<Frame, string>()
   clients.on('connection', (ws) => {
     alive.add(ws)
     let since = Date.now(),
@@ -59,7 +65,16 @@ export function createService(options: ServiceOptions) {
           attached = true
           clearTimeout(hello)
         }
-        ws.send(JSON.stringify(packet))
+        if (packet.kind === 'frame') {
+          const packed = ws.protocol === frameProtocol
+          const cache = packed ? compact : legacy
+          let message = cache.get(packet)
+          if (message === undefined) {
+            message = packed ? compactFrame(packet) : JSON.stringify(packet)
+            cache.set(packet, message)
+          }
+          ws.send(message)
+        } else ws.send(JSON.stringify(packet))
         if (packet.kind === 'failed') ws.close(1008, '未能进入房间')
       },
       end(reason) {

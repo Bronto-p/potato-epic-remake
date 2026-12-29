@@ -17,6 +17,7 @@ export interface Peer {
 type Seat = {
   peer: Peer | null
   token: string
+  priorRooms?: Set<string>
   kit: Loadout
   ready: boolean
   until: number
@@ -39,6 +40,15 @@ type Room = {
 
 function sendAll(r: Room, msg: ServerMessage) {
   for (const seat of r.seats) seat.peer?.send(msg)
+}
+function sameQueue(a: Selection, b: Selection) {
+  return (
+    a.mode === b.mode &&
+    a.map === b.map &&
+    (a.difficulty ?? 1) === (b.difficulty ?? 1) &&
+    Boolean(a.ranked) === Boolean(b.ranked) &&
+    Boolean(a.full) === Boolean(b.full)
+  )
 }
 function fail(peer: Peer, message: string) {
   peer.send({ kind: 'failed', message })
@@ -70,12 +80,8 @@ export class Rooms {
         r !== except &&
         r.publicMatch &&
         !r.arena &&
-        r.seats.length === 1 &&
-        r.seats[0].peer &&
-        r.game.mode === game.mode &&
-        r.game.map === game.map &&
-        (r.game.difficulty ?? 1) === (game.difficulty ?? 1) &&
-        Boolean(r.game.ranked) === Boolean(game.ranked),
+        sameQueue(r.game, game) &&
+        (game.full ? r.seats.length < modes[r.game.mode].size : r.seats.length === 1 && r.seats[0].peer),
     )
     if (game.ranked)
       matches.sort(
@@ -103,7 +109,7 @@ export class Rooms {
     this.rooms.set(code, r)
     return r
   }
-  private join(r: Room, peer: Peer, kit: Loadout) {
+  private join(r: Room, peer: Peer, kit: Loadout, now: number) {
     if (r.arena || r.seats.length >= modes[r.game.mode].size) return fail(peer, '房间已开局或已满员')
     const seat: Seat = {
       peer,
@@ -118,9 +124,50 @@ export class Rooms {
       last: 0,
     }
     r.seats.push(seat)
+    if (r.publicMatch && r.game.full) r.expire = now + 600_000
     this.connected.set(peer, { room: r, seat })
     announce(r)
-    if (r.publicMatch && r.seats.length === 2) this.begin(r)
+    this.maybeLaunch(r)
+  }
+  // Reservations stay in their original room until reconnect or expiry. Move
+  // only connected seats, whose new room code and position can be delivered.
+  private refill(changed: Room, now: number) {
+    const rooms = [...this.rooms.values()].filter(
+      (r) => r.publicMatch && !r.arena && sameQueue(r.game, changed.game),
+    )
+    const dirty = new Set([changed])
+    const size = modes[changed.game.mode].size
+    for (let i = 0; i < rooms.length; i++) {
+      const target = rooms[i]
+      if (!target.seats.length) continue
+      for (let j = i + 1; j < rooms.length && target.seats.length < size; j++) {
+        const donor = rooms[j]
+        while (target.seats.length < size) {
+          const candidate = donor.seats.find((seat) => seat.peer)
+          if (!candidate?.peer) break
+          donor.seats.splice(donor.seats.indexOf(candidate), 1)
+          // A connection can be lost before the new welcome reaches the player.
+          // Keep the old code valid only for this same moving seat.
+          ;(candidate.priorRooms ??= new Set()).add(donor.code)
+          target.seats.push(candidate)
+          target.expire = now + 600_000
+          this.connected.set(candidate.peer, { room: target, seat: candidate })
+          dirty.add(target)
+          dirty.add(donor)
+          if (!donor.seats.length) this.rooms.delete(donor.code)
+        }
+      }
+    }
+    for (const room of dirty)
+      if (room.seats.length) {
+        announce(room)
+        this.maybeLaunch(room)
+      }
+  }
+  private maybeLaunch(r: Room) {
+    if (!r.publicMatch || r.arena) return
+    const needed = r.game.full ? modes[r.game.mode].size : 2
+    if (r.seats.length === needed && r.seats.every((s) => s.peer)) this.begin(r)
   }
   private begin(r: Room) {
     const leader = r.seats[0].kit
@@ -164,7 +211,15 @@ export class Rooms {
     if (!attached) {
       if (msg.kind === 'leave') return
       if (msg.kind === 'restore') {
-        const room = this.rooms.get(msg.code)
+        const hinted = this.rooms.get(msg.code)
+        const room = hinted?.seats.some((s) => s.token === msg.token)
+          ? hinted
+          : [...this.rooms.values()].find(
+              (r) =>
+                r.game.full &&
+                r.publicMatch &&
+                r.seats.some((s) => s.token === msg.token && s.priorRooms?.has(msg.code)),
+            )
         const seat = room?.seats.find((s) => s.token === msg.token)
         if (
           !seat ||
@@ -178,11 +233,11 @@ export class Rooms {
           this.connected.delete(old)
           old.end('本席位已在新连接恢复')
         }
-        if (room.publicMatch && !room.arena && room.seats.length === 1) {
+        if (room.publicMatch && !room.game.full && !room.arena && room.seats.length === 1) {
           const waiting = this.findMatch(room.game, seat.kit.rating, room)
           if (waiting) {
             this.rooms.delete(room.code)
-            return this.join(waiting, peer, seat.kit)
+            return this.join(waiting, peer, seat.kit, now)
           }
         }
         seat.tap = false
@@ -198,21 +253,27 @@ export class Rooms {
           const a = room.arena.state.actors[id]
           seat.input = idle(a.yaw, a.pitch)
           this.frame(room)
-        } else announce(room)
+        } else if (room.publicMatch && room.game.full) {
+          room.expire = now + 600_000
+          this.refill(room, now)
+        } else {
+          announce(room)
+          this.maybeLaunch(room)
+        }
         return
       }
       if (msg.kind === 'join') {
         const r = this.rooms.get(msg.code)
         if (!r || r.publicMatch || r.closed) return fail(peer, '房间不存在或已关闭')
-        return this.join(r, peer, msg.kit)
+        return this.join(r, peer, msg.kit, now)
       }
       if (msg.kind === 'create' || msg.kind === 'find') {
         if (msg.kind === 'find') {
           const waiting = this.findMatch(msg.game, msg.kit.rating)
-          if (waiting) return this.join(waiting, peer, msg.kit)
+          if (waiting) return this.join(waiting, peer, msg.kit, now)
         }
         if (this.rooms.size >= this.limit) return fail(peer, '房间已满，请稍后重试')
-        return this.join(this.create(msg.game, msg.kind === 'find', now), peer, msg.kit)
+        return this.join(this.create(msg.game, msg.kind === 'find', now), peer, msg.kit, now)
       }
       return fail(peer, '请先进入房间')
     }
@@ -223,6 +284,7 @@ export class Rooms {
     }
     if (r.closed) return
     if (!r.arena) {
+      if (r.publicMatch) return
       if (msg.kind === 'ready' && seat !== r.seats[0]) {
         seat.ready = msg.value
         announce(r)
@@ -273,7 +335,8 @@ export class Rooms {
       r.seats.splice(id, 1)
       if (r.seats.length) {
         r.seats[0].ready = true
-        announce(r)
+        if (r.publicMatch && r.game.full) this.refill(r, now)
+        else announce(r)
       } else this.rooms.delete(r.code)
       return
     }
