@@ -1,4 +1,5 @@
 import { clamp } from './math'
+import { withSaveLock } from './storage'
 
 // These preferences describe the physical device. Do not copy them to another
 // player's keyboard, controller or aspect ratio through the account profile.
@@ -67,12 +68,14 @@ export function canonical(keys: KeyMap, code: string) {
   if (!validCode(key)) return key
   return actions.find((k) => keys[k] === key) ?? ''
 }
-export function loadDevice(raw: string | null): Device {
+export function loadDevice(raw: string | null, backup?: string): Device {
   const cfg = newDevice()
-  if (!raw) return cfg
+  const fallback = () => (backup ? loadDevice(backup) : cfg)
+  if (!raw) return fallback()
   try {
     const data = JSON.parse(raw)
-    if (!data || typeof data !== 'object') return cfg
+    if (!data || typeof data !== 'object' || !Object.keys(cfg).some((k) => Object.hasOwn(data, k)))
+      return fallback()
     const keys = actions.map((k) => data.keys?.[k])
     if (keys.every((k) => typeof k === 'string' && validCode(k)) && new Set(keys).size === keys.length)
       actions.forEach((k, i) => (cfg.keys[k] = keys[i]))
@@ -107,7 +110,7 @@ export function loadDevice(raw: string | null): Device {
       }
     }
   } catch {
-    /* fall back to an intact set of defaults */
+    return fallback()
   }
   return cfg
 }
@@ -125,13 +128,35 @@ export function getDevice(legacyInput: Device['input']) {
     return newDevice()
   }
 }
-export function storeDevice(device: Device) {
+function storeDevice(device: Device) {
   try {
     localStorage.setItem(localControlKey, JSON.stringify(device))
     return true
   } catch {
     return false
   }
+}
+// Input settings stay live in their own tab. Reapply only the user's last
+// adjustment to the shared device record so an older tab cannot undo a bind.
+export function adjustDevice(
+  change: (d: Device) => void,
+  live: Device,
+  getStorage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage,
+) {
+  const backup = JSON.stringify(live)
+  return withSaveLock(() => {
+    try {
+      const storage = getStorage()
+      const raw = storage.getItem(localControlKey)
+      const latest = loadDevice(raw, backup)
+      change(latest)
+      if (storage.getItem(localControlKey) !== raw) return false
+      storage.setItem(localControlKey, JSON.stringify(latest))
+      return true
+    } catch {
+      return false
+    }
+  })
 }
 export const layoutFor = (w: number, h: number): Layout =>
   w > 600 && w / h > 1.06 ? 'wide' : h > w * 1.36 ? 'tall' : 'compact'

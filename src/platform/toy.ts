@@ -1,4 +1,5 @@
 import { type Profile, unpack } from '../core/profile'
+import type { Exclusive } from '../core/storage'
 import { dayNumber } from '../core/career'
 
 export type Box = { top: number; bottom: number; left: number; right: number }
@@ -105,6 +106,9 @@ export interface Hooks {
   viewport: (c: Container) => void
   changed: () => void
   base?: () => number | undefined
+  current?: () => boolean
+  generation?: () => number
+  exclusive?: Exclusive
   recordBase?: (stamp: number) => void
 }
 export class Toy {
@@ -125,6 +129,7 @@ export class Toy {
   private off: (() => void)[] = []
   private epoch = 0
   private loaded = false
+  private needsReload = false
   private delayed?: ReturnType<typeof setTimeout>
   private pending = false
   private reading?: Promise<void>
@@ -142,6 +147,31 @@ export class Toy {
   private acknowledge(value: number) {
     this.base = value
     this.hooks.recordBase?.(value)
+  }
+  private baseRevision() {
+    return this.hooks.base ? this.hooks.base() : this.base
+  }
+  private stale(generation = this.hooks.generation?.()) {
+    if (this.hooks.current?.() !== false && this.hooks.generation?.() === generation) return false
+    this.loaded = false
+    this.needsReload = true
+    this.cloud = '其他页面已更新进度 · 返回大厅后核对'
+    return true
+  }
+  async resume() {
+    if (!this.needsReload || this.conflict || this.hooks.current?.() === false) return
+    this.needsReload = false
+    // Never invoke hooks.changed() reentrantly while the sync panel is
+    // being closed with Escape. Yield even when there is no in-flight I/O.
+    await (this.writer ?? this.reading)
+    await this.read()
+  }
+  private async restore(remote: Profile, revision: number) {
+    const apply = () => {
+      if (this.hooks.profile().saved !== revision || this.hooks.current?.() === false) return false
+      return this.hooks.adopt(remote)
+    }
+    return this.hooks.exclusive ? this.hooks.exclusive(apply) : apply()
   }
   private async supported(k: keyof ToyApi) {
     if (typeof this.api?.[k] !== 'function') return false
@@ -250,6 +280,7 @@ export class Toy {
   }
   private async pull() {
     if (!this.api || !this.storage || this.writer) return
+    this.needsReload = false
     this.loaded = false
     this.cloud = '正在读取云存档'
     this.hooks.changed()
@@ -267,6 +298,7 @@ export class Toy {
         this.cloud = '云端格式无法识别，保留两端原档'
         return
       }
+      if (this.stale()) return
       const current = this.hooks.profile()
       // Timestamp ordering alone cannot distinguish two edits from a clean restore.
       if (!remote) {
@@ -274,9 +306,16 @@ export class Toy {
       } else if (current.saved === remote.saved && JSON.stringify(current) === JSON.stringify(remote)) {
         this.acknowledge(current.saved)
         this.pending = false
-      } else if (remote.saved === this.base && current.saved !== remote.saved && current.saved > 0) {
+      } else if (
+        remote.saved === this.baseRevision() &&
+        current.saved !== remote.saved &&
+        current.saved > 0
+      ) {
         this.pending = true
-      } else if ((current.saved === 0 || current.saved === this.base) && this.hooks.adopt(remote)) {
+      } else if (
+        (current.saved === 0 || current.saved === this.baseRevision()) &&
+        (await this.restore(remote, current.saved))
+      ) {
         this.acknowledge(remote.saved)
         this.pending = false
       } else {
@@ -326,6 +365,7 @@ export class Toy {
           // Check again even for autosaves and retries after an ambiguous timeout.
           const snapshot = await deadline(() => this.api!.getCloudStorage([cloudKey]))
           this.reads++
+          if (this.stale()) return
           const raw = snapshot[cloudKey]
           if (raw !== undefined) {
             const remote = unpack(raw)
@@ -339,7 +379,7 @@ export class Toy {
               this.pending = false
               break
             }
-            if (remote.saved !== this.base) {
+            if (remote.saved !== this.baseRevision()) {
               this.conflict = remote
               this.loaded = false
               this.cloud = '云端已更新，请重新选择存档'
@@ -348,10 +388,12 @@ export class Toy {
           }
           this.pending = false
           const revision = this.hooks.profile().saved
+          const local = this.hooks.generation?.()
           const encoded = encode(this.hooks.profile())
           await deadline(() => this.api!.setCloudStorage({ [cloudKey]: encoded }))
-          this.acknowledge(revision)
           this.writes++
+          if (this.stale(local)) return
+          this.acknowledge(revision)
         }
         this.cloud = '云存档已同步'
       } catch (e) {

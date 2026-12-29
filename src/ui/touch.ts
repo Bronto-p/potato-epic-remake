@@ -1,4 +1,4 @@
-import { type Device, type Positions, layoutFor } from '../core/bindings'
+import { type Device, type Positions, type Layout, layoutFor } from '../core/bindings'
 import { type Preferences } from '../core/settings'
 import { clamp } from '../core/math'
 import { type Icon, icon } from './icons'
@@ -101,7 +101,7 @@ export function editorMarkup(p: Preferences, d: Device) {
     ${touchButtons(fingers(d, p), '搜', true)}
     <span class="slot-guide">切换武器</span></div>`
 }
-export function editLayout(surface: HTMLElement, d: Device, save: () => void) {
+export function editLayout(surface: HTMLElement, d: Device, save: (layout: Layout, kind?: string) => void) {
   let drag: { el: HTMLElement; id: number; x: number; y: number; before: string } | null = null
   let layout = editorLayout(surface)
   let valid = true
@@ -170,14 +170,14 @@ export function editLayout(surface: HTMLElement, d: Device, save: () => void) {
       el.classList.remove('dragging', 'blocked')
       drag = null
       d.layouts[layout] = points
-      if (applyLayout(surface, d)) save()
+      if (applyLayout(surface, d)) save(layout, valid ? kind(el) : undefined)
       else d.layouts[layout] = previous
       resetResize()
     })
   return {
     reset() {
       d.layouts[layout] = {}
-      save()
+      save(layout)
       resetResize()
     },
     resize: resetResize,
