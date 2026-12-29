@@ -107,3 +107,13 @@ export const patterns = [
   { name: '夜光蓝', tint: 0x27c9d7, cost: 155 },
   { name: '夕照铜', tint: 0xe79252, cost: 195 },
 ]
+
+// A closed tube needs a through-lens view even at 2×. Do not infer the
+// model type from a magnification threshold in the camera or the HUD.
+export const isIron = (gun: Gun, optic: number) => optic === 0 || (optic === 1 && gun.type === '霰弹枪')
+export const hasTube = (gun: Gun, optic: number) =>
+  gun.type !== '近战' && (optic >= 3 || (optic === 1 && gun.type === '狙击枪'))
+export const zoomOf = (gun: Gun, optic: number) =>
+  gun.type === '近战' ? 1 : optic === 1 ? gun.zoom : (opticsZoom[optic] ?? 1)
+export const throughScope = (gun: Gun, optic: number, ads: number, third: boolean) =>
+  !third && ads > 0.68 && hasTube(gun, optic)

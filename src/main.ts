@@ -39,6 +39,7 @@ import {
 import { Sound } from './platform/sound'
 import { idle, type Controls } from './core/physics'
 
+performance.mark('windport-script')
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
 const root = document.querySelector<HTMLElement>('#interface')!
 const toast = document.querySelector<HTMLElement>('#toast')!
@@ -50,6 +51,7 @@ const prefs = profile.prefs
 const device = getDevice(prefs.input)
 const sound = new Sound(prefs)
 const view = new View(canvas)
+performance.mark('windport-world')
 const choice = defaults()
 const pad = new Input(
   canvas,
@@ -869,6 +871,7 @@ function frame(now: number) {
   if (document.getElementById('loading')) {
     document.getElementById('loading')!.remove()
     performance.mark('windport-interactive')
+    requestAnimationFrame(() => performance.mark('windport-next-tick'))
   }
   requestAnimationFrame(frame)
 }
@@ -876,4 +879,5 @@ backHome()
 connectToy(toy)
 const seat = savedSeat()
 if (seat && endpoint()) connect(seat)
-requestAnimationFrame(frame)
+// Submit the first real frame immediately, including when the host throttles rAF.
+frame(performance.now())

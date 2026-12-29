@@ -690,3 +690,8 @@ export class Arena {
     return this.events.splice(0)
   }
 }
+
+export function cameraActor(s: State, id: number) {
+  const own = s.actors[id]
+  return own.hp > 0 ? own : (s.actors.find((a) => a.hp > 0 && a.team === own.team) ?? own)
+}

@@ -2,7 +2,7 @@
 
 原创中文体素战术射击游戏。港口、采场、雷达站和海岸靶场在浏览器中实时生成，角色、枪械、材质与效果均由本项目构建。项目代号为 potato-epic-remake，与参考作品作者无隶属关系。
 
-![港口大厅](docs/compare/arena-home-1280x720.png)
+![港口大厅](docs/compare/presentation-home-1280x720.png)
 
 ## 开始
 

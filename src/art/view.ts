@@ -1,13 +1,16 @@
+import { Impacts } from './effects'
+import { reloadPose } from './motion'
+import { Ejection } from './ejection'
 import { Objectives } from './objectives'
 import * as T from 'three'
 import { Blocks, clear, group, unlit } from './blocks'
 import { makeAgent } from './agent'
 import { makeWeapon } from './weapons'
 import { scenery } from './world'
-import { type GameEvent, type State, training, trace } from '../core/arena'
+import { type GameEvent, type State, training, trace, cameraActor } from '../core/arena'
 import { eye, type Actor } from '../core/physics'
 import { fields, obstacle } from '../core/maps'
-import { guns, opticsZoom } from '../core/gear'
+import { guns, isIron, throughScope, zoomOf } from '../core/gear'
 import { clamp, damp, fwd, lerp, PI, TAU } from '../core/math'
 
 export type Quality = 'auto' | 'low' | 'high'
@@ -21,7 +24,6 @@ export interface Look {
 }
 type Pilot = ReturnType<typeof makeAgent>
 type Weapon = ReturnType<typeof makeWeapon>
-type Fragment = { mesh: T.Mesh; v: T.Vector3; life: number; streak: boolean }
 const v = new T.Vector3()
 export class View {
   readonly renderer: T.WebGLRenderer
@@ -39,7 +41,9 @@ export class View {
   private weapon?: Weapon
   private weaponId = -1
   private shotTime = 0
-  private sparks: Fragment[] = []
+  private cases = new Ejection(this.hudScene)
+  private muzzle = new T.PointLight(0xffbe64, 0, 1.55, 1.5)
+  private impacts = new Impacts(this.scene)
   private flag?: T.Group
   private offset = 0
   private rotation = 0
@@ -70,7 +74,9 @@ export class View {
     this.world = scenery(this.scene, fields[0], true)
     const handKey = new T.DirectionalLight(0xffe5b7, 2.02)
     handKey.position.set(-2, 4, -3)
-    this.hudScene.add(handKey, new T.HemisphereLight(0xe8f7ff, 0xecc6ae, 1.9))
+    const bevel = new T.DirectionalLight(0xb2e8ff, 1.45)
+    bevel.position.set(2.8, 1.18, 2.3)
+    this.hudScene.add(handKey, bevel, this.muzzle, new T.HemisphereLight(0xe8f7ff, 0xecc6ae, 1.67))
     this.resize()
   }
   get ratio() {
@@ -117,12 +123,13 @@ export class View {
   private reset(idx: number) {
     this.world.reflection?.dispose()
     this.world.sun.shadow.dispose()
+    this.impacts.detach()
     clear(this.scene)
+    this.impacts.attach(this.scene)
     this.agents.clear()
     this.targets = []
     this.markers = undefined
     this.flag = undefined
-    this.sparks = []
     this.hero = undefined
     this.display = undefined
     this.current = ''
@@ -201,6 +208,7 @@ export class View {
     this.markers.build(s)
     this.weaponId = -1
     this.shotTime = 0
+    this.cases.clear()
     if (s.options.mode === 'zone' && !this.flag) {
       this.flag = group(this.scene)
       const ring = new Blocks()
@@ -238,37 +246,14 @@ export class View {
   }
   event(event: GameEvent, id: number) {
     if (event.type !== 'shot') return
-    const { from, to, hit } = event
     const mine = event.by === id
-    if (mine) this.shotTime = 0.095
-    if (this.sparks.length > 80) return
-    const start = new T.Vector3(from.x, from.y, from.z)
-    const delta = new T.Vector3(to.x, to.y, to.z).sub(start)
-    if (guns[event.gun].type !== '近战' && delta.length() > 0.62) {
-      const end = start.clone().addScaledVector(delta, 0.95)
-      if (mine) start.add(new T.Vector3(0.22, -0.17, -0.77).applyQuaternion(this.camera.quaternion))
-      const line = new Blocks()
-      line.beam(start.toArray(), end.toArray(), 0.009, mine ? 0xffe6a4 : 0xff945c)
-      this.sparks.push({
-        mesh: line.mesh(this.scene, unlit, false),
-        v: new T.Vector3(),
-        life: 0.055,
-        streak: true,
-      })
+    if (mine) {
+      const weapon = this.weapon
+      if (this.shotTime < 0.055 && weapon?.root.visible && !weapon.blade && this.weaponId === event.gun)
+        this.cases.eject(weapon.root, guns[event.gun].type === '手枪')
+      this.shotTime = 0.095
     }
-    if (delta.length() < 64)
-      for (let j = 0; j < (hit >= 0 ? 8 : 4); j++) {
-        const dust = new Blocks()
-          .box(0, 0, 0, 0.052, 0.055, 0.042, hit >= 0 ? (j % 2 ? 0xff633a : 0xffd08f) : 0xffeaaf)
-          .mesh(this.scene, unlit, false)
-        dust.position.copy(to)
-        this.sparks.push({
-          mesh: dust,
-          v: new T.Vector3((Math.random() - 0.5) * 3, Math.random() * 2.7, (Math.random() - 0.5) * 3),
-          life: 0.14 + Math.random() * 0.21,
-          streak: false,
-        })
-      }
+    this.impacts.shot(event, mine, this.camera.quaternion)
   }
   private drawActor(a: Actor, show: boolean, ownTeam: number) {
     let pilot = this.agents.get(a.id)
@@ -301,7 +286,7 @@ export class View {
     const gun = a.gear[a.slot].gun,
       g = guns[gun],
       ads = third ? 0 : a.ads
-    const zoom = c.optic === 1 ? g.zoom : opticsZoom[c.optic]
+    const zoom = zoomOf(g, c.optic)
     const aspect = this.camera.aspect
     const hipFov = c.fov + (aspect < 0.9 ? 9 : 0)
     this.camera.fov = lerp(hipFov, (2 * Math.atan(Math.tan((hipFov * PI) / 360) / zoom) * 180) / PI, ads)
@@ -343,8 +328,9 @@ export class View {
       this.weaponId = gun
     }
     const w = this.weapon!
-    w.root.visible = !third && a.hp > 0 && !(ads > 0.85 && zoom > 2.4)
-    const r = a.reload > 0 ? Math.sin((a.reload / g.reload) * PI) : 0
+    w.root.visible = !third && a.hp > 0 && !throughScope(g, c.optic, ads, third)
+    const reloading = a.reload > 0 ? reloadPose(1 - a.reload / g.reload, g.type === '霰弹枪') : undefined
+    const r = reloading?.cant ?? 0
     const dip = Math.min(1, a.switchTime * 5)
     const lift = this.shotTime / 0.095
     const fit = clamp(aspect / 0.94, 0.68, 1)
@@ -352,23 +338,39 @@ export class View {
     const swayX = !c.shake ? 0 : Math.sin(step) * 0.017 * bob + Math.cos(this.time * 1.67) * 0.003
     const swayY = !c.shake ? 0 : Math.cos(step * 2) * 0.013 * bob + Math.sin(this.time * 2) * 0.003
     this.offset = damp(this.offset, dip, 31, dt)
-    const isIron = c.optic === 0 || (g.type === '霰弹枪' && c.optic === 1)
     w.root.scale.setScalar(fit)
     w.root.position.set(
-      (0.232 * cross + swayX) * (1 - ads) * fit - 0.031 * r,
-      lerp(-0.264 + swayY, -(isIron ? 0.162 : 0.199), ads) * fit -
-        0.095 * r -
+      (0.232 * cross + swayX) * (1 - ads) * fit + 0.137 * r * cross * fit,
+      lerp(-0.264 + swayY, -(isIron(g, c.optic) ? 0.162 : 0.199), ads) * fit +
+        0.116 * r * fit -
         0.24 * this.offset -
         0.031 * a.slide,
-      -0.505 * fit + 0.055 * lift + 0.085 * ads * fit,
+      (-0.505 - 0.216 * r + 0.055 * lift + 0.085 * ads) * fit,
     )
     w.root.rotation.set(
-      -0.063 * (1 - ads) + lift * (w.blade ? 0.62 : 0.04) + r * 0.25 - this.offset * 0.34,
-      0.081 * (1 - ads) + r * 0.42 + (w.blade ? -0.39 + lift * 0.61 : 0),
-      r * 0.68 - a.lean * 0.065 + (w.blade ? -0.58 : 0),
+      -0.063 * (1 - ads) + lift * (w.blade ? 0.62 : 0.04) + r * 0.299 - this.offset * 0.34,
+      0.081 * (1 - ads) + r * (0.713 * cross) + (w.blade ? -0.39 + lift * 0.61 : 0),
+      r * 0.425 - a.lean * 0.065 + (w.blade ? -0.58 : 0),
       'YXZ',
     )
-    w.magazine.position.y = -0.185 * r
+    const reach = reloading?.reach ?? 0
+    const travel = reloading?.travel ?? 0
+    const rack = reloading?.rack ?? 0
+    w.magazine.position.y = -0.29 * travel
+    w.magazine.position.x = -0.079 * travel
+    w.magazine.rotation.z = -0.19 * travel
+    if (w.support) {
+      w.support.position.set(
+        -0.018 * reach - 0.079 * travel,
+        -0.093 * reach - 0.29 * travel,
+        w.gripToMag * reach,
+      )
+      w.support.rotation.z = -0.24 * reach
+    }
+    if (w.slide) w.slide.position.z = 0.052 * Math.sin(lift * PI) + rack * 0.047
+    this.muzzle.intensity = !w.blade && w.root.visible ? Math.max(0, lift - 0.37) * 0.84 : 0
+    if (this.muzzle.intensity > 0) w.flash.getWorldPosition(this.muzzle.position)
+    this.cases.step(dt)
     w.flash.visible = this.shotTime > 0.043
     w.flash.rotation.z = this.time * 18
   }
@@ -384,7 +386,7 @@ export class View {
     this.world.update(this.time)
     for (const [i, m] of this.world.glass) m.visible = !s.broken.includes(i)
     const own = s.actors[id]
-    const actor = own.hp === 0 ? (s.actors.find((a) => a.hp > 0 && a.team === own.team) ?? own) : own
+    const actor = cameraActor(s, id)
     this.player(s, actor, look, dt)
     this.markers?.update(s, this.time, this.camera, id)
     if (this.flag) this.flag.position.copy(fields[s.options.map].flags[s.flag])
@@ -395,23 +397,10 @@ export class View {
         target.rotation.x = damp(target.rotation.x, p.hp > 0 ? 0 : -PI * 0.5, 16, dt)
       } else this.drawActor(p, p.hp > 0 && (p.id !== actor.id || (look.third && this.thirdVisible)), own.team)
     }
+    this.impacts.step(dt)
     this.shotTime = Math.max(0, this.shotTime - dt)
     this.renderer.render(this.scene, this.camera)
     this.renderer.clearDepth()
     this.renderer.render(this.hudScene, this.hudCam)
-    for (let i = this.sparks.length - 1; i >= 0; i--) {
-      const p = this.sparks[i]
-      p.life -= dt
-      if (p.life <= 0) {
-        p.mesh.removeFromParent()
-        p.mesh.geometry.dispose()
-        this.sparks.splice(i, 1)
-      } else if (!p.streak) {
-        p.v.y -= 9.81 * dt
-        p.mesh.position.addScaledVector(p.v, dt)
-        p.mesh.rotation.y += dt * 9
-        p.mesh.scale.setScalar(Math.min(1, p.life * 7))
-      }
-    }
   }
 }
