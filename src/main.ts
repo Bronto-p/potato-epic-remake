@@ -1,3 +1,6 @@
+import { Connection, endpoint, RemoteMatch, savedSeat } from './platform/network'
+import { type ClientMessage, type Lobby, type RoomMode, type Selection } from './core/protocol'
+import { roomOptions, lobby, linking } from './ui/online'
 import './ui/style.css'
 import { View } from './art/view'
 import { Arena, defaults, modes, tick, type Mode, type Options } from './core/arena'
@@ -40,7 +43,7 @@ const pad = new Input(
 let stage: 'home' | 'menu' | 'match' | 'pause' | 'result' = 'home'
 let tab: ArmTab = 'primary',
   sample = 0
-let active: Arena | null = null
+let active: Arena | RemoteMatch | null = null
 let hud: Hud | null = null
 let id = 0,
   accumulator = 0,
@@ -49,6 +52,123 @@ let toastHandle = 0,
   needsHelp = false
 const commands = new Map<number, Controls>()
 const look = () => ({ ...prefs, pattern: profile.pattern, optic: profile.optic })
+let socket: Connection | null = null
+let lobbyState: Lobby | null = null
+let reconnecting = false
+let selectedRoom: Selection = { map: 0, mode: 'duel' }
+function terminate() {
+  socket?.leave()
+  socket = null
+  lobbyState = null
+  reconnecting = false
+  document.querySelector('.net-state')?.remove()
+}
+function roomForm() {
+  terminate()
+  active = null
+  hud = null
+  pad.suspend()
+  view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
+  const url = endpoint()
+  menu(roomOptions(selectedRoom, !!url))
+  if (!url)
+    root
+      .querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(
+        '.connect button, .connect input, .connect select',
+      )
+      .forEach((el) => (el.disabled = true))
+}
+function reportNetwork(message: string) {
+  let info = document.querySelector<HTMLElement>('.net-state')
+  if (!message) {
+    info?.remove()
+    return
+  }
+  if (!info) {
+    info = document.createElement('div')
+    info.className = 'net-state'
+    root.parentElement!.append(info)
+  }
+  info.textContent = message
+}
+function connect(intent: ClientMessage) {
+  const url = endpoint()
+  if (!url) {
+    roomForm()
+    return
+  }
+  terminate()
+  const conn = new Connection(url, {
+    waiting(message) {
+      if (active instanceof RemoteMatch) {
+        reconnecting = true
+        reportNetwork(message)
+        pad.clear()
+      } else menu(linking(message))
+    },
+    lobby(snapshot, playerId) {
+      lobbyState = snapshot
+      menu(lobby(snapshot, playerId))
+    },
+    notice: notify,
+    failed(why) {
+      roomForm()
+      notify(why)
+    },
+    frame(packet, playerId) {
+      if (socket !== conn) return
+      id = playerId
+      if (!(active instanceof RemoteMatch)) {
+        const match = new RemoteMatch(packet, conn)
+        active = match
+        needsHelp = false
+        view.enter(match.state)
+        play(true)
+      } else {
+        const prev = active.state
+        active.receive(packet)
+        const state = active.state
+        if (
+          reconnecting ||
+          prev.round !== state.round ||
+          (prev.phase !== 'active' && state.phase === 'active') ||
+          (prev.actors[id].hp <= 0 && state.actors[id].hp > 0)
+        )
+          pad.sync(state.actors[id])
+      }
+      if (reconnecting) {
+        notify('已恢复到原对局')
+        reconnecting = false
+      }
+      reportNetwork(
+        active.blocked ? '对手掉线 · 等待重连' : packet.offline.length ? '队员掉线 · 等待重连' : '',
+      )
+      if (packet.state.phase === 'over') finish()
+    },
+  })
+  socket = conn
+  conn.open(intent)
+}
+function openRoom(mode: 'find' | 'create' | 'join') {
+  const field = root.querySelector<HTMLInputElement>('#room-code')
+  const kit = { weapon: profile.weapon, sidearm: profile.sidearm, skin: profile.skin }
+  if (mode === 'join') {
+    const code = field?.value.trim() ?? ''
+    if (!/^\d{6}$/.test(code)) {
+      notify('请输入六位数字房间码')
+      field?.focus()
+      return
+    }
+    connect({ kind: 'join', code, kit })
+  } else {
+    selectedRoom = {
+      mode: root.querySelector<HTMLSelectElement>('#room-mode')!.value as RoomMode,
+      map: Number(root.querySelector<HTMLSelectElement>('#room-map')!.value),
+    }
+    connect({ kind: mode, game: selectedRoom, kit })
+  }
+}
+
 function notify(msg: string) {
   toast.textContent = msg
   toast.classList.add('live')
@@ -63,6 +183,7 @@ function menu(markup: string) {
   root.innerHTML = markup
 }
 function backHome() {
+  terminate()
   active = null
   hud = null
   id = 0
@@ -112,16 +233,23 @@ function togglePause() {
   if (stage === 'match') {
     pad.suspend()
     stage = 'pause'
-    root.innerHTML = pause()
-  } else if (stage === 'pause') play()
+    if (active instanceof RemoteMatch) active.neutral()
+    root.innerHTML = pause(active instanceof RemoteMatch)
+  } else if (stage === 'pause') {
+    if (active instanceof RemoteMatch) active.drain()
+    play()
+  }
 }
 function finish() {
-  if (!active || stage !== 'match') return
+  if (!active || stage === 'result') return
   const s = active.state
   stage = 'result'
   pad.suspend()
-  const reward = award(profile, s, id)
-  root.innerHTML = result(s, id, reward.points, reward.credits, reward.xp)
+  const reward =
+    s.forfeit && !s.actors.some((a) => a.dealt > 0) ? { points: 0, credits: 0, xp: 0 } : award(profile, s, id)
+  const online = active instanceof RemoteMatch
+  if (online) terminate()
+  root.innerHTML = result(s, id, reward.points, reward.credits, reward.xp, online)
   save()
 }
 function settingsMenu() {
@@ -154,6 +282,33 @@ function action(raw: string) {
   const [act, arg] = raw.split('-'),
     n = Number(arg)
   switch (act) {
+    case 'online':
+      roomForm()
+      break
+    case 'join':
+    case 'find':
+    case 'create':
+      openRoom(act)
+      break
+    case 'ready':
+      if (socket && lobbyState) socket.post({ kind: 'ready', value: !lobbyState.members[socket.id].ready })
+      break
+    case 'launch':
+      socket?.post({ kind: 'start' })
+      break
+    case 'leave':
+      roomForm()
+      break
+    case 'copy':
+      if (lobbyState) {
+        if (navigator.clipboard)
+          navigator.clipboard.writeText(lobbyState.code).then(
+            () => notify('已复制房间码'),
+            () => notify('请长按房间码复制'),
+          )
+        else notify('请长按房间码复制')
+      }
+      break
     case 'home':
     case 'exit':
       backHome()
@@ -165,7 +320,7 @@ function action(raw: string) {
       start({ ...choice, mode: 'range' })
       break
     case 'restart':
-      if (active) start(active.state.options)
+      if (active instanceof Arena) start(active.state.options)
       break
     case 'pause':
     case 'resume':
@@ -173,7 +328,7 @@ function action(raw: string) {
       break
     case 'paused':
       stage = 'pause'
-      root.innerHTML = pause()
+      root.innerHTML = pause(active instanceof RemoteMatch)
       break
     case 'modes':
       menu(modesScreen(choice))
@@ -293,7 +448,11 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
   })
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return
-  if (e.code === 'Escape' && stage === 'menu') action(active ? 'paused' : 'home')
+  if (e.code === 'Enter' && (e.target as HTMLElement)?.id === 'room-code') {
+    action('join')
+    return
+  }
+  if (e.code === 'Escape' && stage === 'menu') action(active ? 'paused' : socket ? 'leave' : 'home')
   else if (e.code === 'Enter' && stage === 'home' && !(e.target instanceof HTMLButtonElement)) start()
 })
 function park() {
@@ -338,7 +497,7 @@ function frame(now: number) {
       view.event(ev, id)
     }
     sound.step(s, id)
-    hud?.update(s, id, elapsed, prefs, pad.showBoard, view.ratio, needsHelp, profile.optic)
+    hud?.update(s, id, elapsed, prefs, pad.showBoard, view.ratio, needsHelp, profile.optic, socket?.latency)
     if (s.phase === 'over') finish()
   }
   view.draw(g?.state ?? null, id, elapsed, look())
@@ -349,4 +508,6 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 backHome()
+const seat = savedSeat()
+if (seat && endpoint()) connect(seat)
 requestAnimationFrame(frame)

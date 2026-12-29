@@ -125,6 +125,7 @@ export class Hud {
     ratio: number,
     showHelp: boolean,
     optic: number,
+    latency?: number,
   ) {
     const me = s.actors[id],
       mode = s.options.mode,
@@ -139,7 +140,12 @@ export class Hud {
       this.frames = 0
     }
     if (this.frames % 4 === 1) this.radar(s, id)
-    this.text('numbers', prefs.fps ? this.fps + ' FPS  ·  ' + ratio.toFixed(2) + '×' : '')
+    this.text(
+      'numbers',
+      prefs.fps
+        ? this.fps + ' FPS  ·  ' + (latency === undefined ? ratio.toFixed(2) + '×' : latency + ' ms')
+        : '',
+    )
     const self = me.team,
       enemy = Math.max(...s.scores.filter((_, n) => n !== self))
     this.text('blue', String(Math.floor(s.scores[self])))

@@ -5,7 +5,7 @@ import { actor, eye, idle, move, magazine, type Actor, type Controls } from './p
 import { Navigator, sight } from './nav'
 
 export const modes = {
-  duel: { title: '单人决斗', size: 2, team: 1, target: 3, seconds: 65, note: '每回合更换武器，先拿三分' },
+  duel: { title: '单人决斗', size: 2, team: 1, target: 3, seconds: 65, note: '五局换枪，先得三分或终局领先' },
   pairs: {
     title: '双人协同',
     size: 4,
@@ -88,6 +88,7 @@ export interface State {
   winner: number
   flag: number
   occupier: number
+  forfeit?: boolean
 }
 const botNames = ['甲板长', '疾风', '鲸落', '栖羽', '松子', '红隼', '浮光', '南星', '归潮', '阿橙']
 const FFA = (mode: Mode) => mode === 'rush'

@@ -17,3 +17,7 @@
 ## 记录
 
 [实施计划](docs/PLAN.md) · [进度](docs/PROGRESS.md) · [实测基线](docs/original-audit.md) · [验证与对照](docs/compare.md)
+
+## 联机
+
+本机另开终端运行 `npm run server`。两个页面均打开开发地址，进入「联机」后用房间码作战，或选相同模式和战区快速匹配。房间服务未对外部署。[联机说明与部署条件](server/README.md)

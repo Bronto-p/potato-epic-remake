@@ -265,7 +265,7 @@ export class View {
         })
       }
   }
-  private drawActor(a: Actor, show: boolean) {
+  private drawActor(a: Actor, show: boolean, ownTeam: number) {
     let pilot = this.agents.get(a.id)
     if (!show) {
       if (pilot) pilot.root.visible = false
@@ -277,7 +277,7 @@ export class View {
         clear(pilot.root)
         pilot.root.removeFromParent()
       }
-      pilot = makeAgent(this.scene, a.skin, gun, a.team, 0, 1, true)
+      pilot = makeAgent(this.scene, a.skin, gun, a.team === ownTeam ? 0 : 1, 0, 1, true)
       this.agents.set(a.id, pilot)
     }
     const p = pilot.root
@@ -387,7 +387,7 @@ export class View {
         const target = this.targets[p.id - 1]
         target.position.copy(p)
         target.rotation.x = damp(target.rotation.x, p.hp > 0 ? 0 : -PI * 0.5, 16, dt)
-      } else this.drawActor(p, p.hp > 0 && (p.id !== actor.id || (look.third && this.thirdVisible)))
+      } else this.drawActor(p, p.hp > 0 && (p.id !== actor.id || (look.third && this.thirdVisible)), own.team)
     }
     this.shotTime = Math.max(0, this.shotTime - dt)
     this.renderer.render(this.scene, this.camera)

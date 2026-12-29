@@ -56,6 +56,7 @@ export function home(p: Profile, o: Options) {
       ${btn('wardrobe', '外观', 'coat')}
       ${btn('records', '战绩', 'award')}
       ${btn('guide', '训练', 'guide')}
+      ${btn('online', '联机', 'squad', 'multiplayer')}
     </nav>
   </div>`
 }
@@ -209,20 +210,22 @@ export function board(s: State, id: number) {
     )
     .join('')}</div>`
 }
-export function pause() {
+export function pause(online = false) {
   return panel(
-    '已暂停',
-    `<nav class="pause-menu">${btn('resume', '继续行动', 'play', 'primary')}${btn('settings', '设置', 'settings')}${btn('restart', '重新开始', 'reload')}${btn('exit', '退出到大厅', 'home')}</nav>`,
+    online ? '联机菜单' : '已暂停',
+    `<nav class="pause-menu">${online ? '<p class="paused-online">对局仍在继续。单挑中主动退出将判负。</p>' : ''}${btn('resume', '继续行动', 'play', 'primary')}${btn('settings', '设置', 'settings')}${online ? '' : btn('restart', '重新开始', 'reload')}${btn('exit', '退出到大厅', 'home')}</nav>`,
     'resume',
     'narrow',
   )
 }
-export function result(s: State, id: number, points: number, credits: number, xp: number) {
+export function result(s: State, id: number, points: number, credits: number, xp: number, online = false) {
   const winner = s.winner
   const win = winner === s.actors[id].team
+  const own = s.actors[id].team
+  const displayed = [s.scores[own], Math.max(...s.scores.filter((_, team) => team !== own))]
   return `<div class="ui overlay end"><article class="sheet">
-    <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.scores.map((n) => Math.floor(n)).join(' : ')}</strong></header>
+    <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${s.forfeit ? '对手离场 · 判胜' : winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.forfeit ? '—' : displayed.map((n) => Math.floor(n)).join(' : ')}</strong></header>
     <div class="content">${board(s, id)}<div class="earn"><span>作战分 <b>${points}</b></span><span>补给券 <b>+${credits}</b></span><span>经验 <b>+${xp}</b></span></div></div>
-    <footer>${btn('home', '返回大厅', 'home')}${btn('restart', '再来一局', 'reload', 'primary')}</footer>
+    <footer>${btn('home', '返回大厅', 'home')}${online ? btn('online', '联机大厅', 'squad', 'primary') : btn('restart', '再来一局', 'reload', 'primary')}</footer>
   </article></div>`
 }
