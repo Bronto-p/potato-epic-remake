@@ -13,7 +13,7 @@ export const roomModes = [
 ] as const satisfies readonly Mode[]
 export type RoomMode = (typeof roomModes)[number]
 export type Loadout = { weapon: number; sidearm: number; skin: number; skill?: number; rating?: number }
-export type Selection = { mode: RoomMode; map: number; difficulty?: number; ranked?: boolean }
+export type Selection = { mode: RoomMode; map: number; difficulty?: number; ranked?: boolean; full?: boolean }
 export type ClientMessage =
   | { kind: 'create' | 'find'; game: Selection; kit: Loadout }
   | { kind: 'join'; code: string; kit: Loadout }

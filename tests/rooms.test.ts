@@ -233,3 +233,129 @@ test('result leads with the local score and the strongest opponent in free-for-a
   assert.match(result(state, 1, 1000, 12, 45, true), /<strong>12 : 11<\/strong>/)
   assert.match(result(state, 0, 600, 10, 15, true), /<strong>3 : 12<\/strong>/)
 })
+
+test('a full 5v5 queue cannot be forced to launch early, or mixed with fast-start players', () => {
+  const rooms = new Rooms(1500)
+  const clients = Array.from({ length: 10 }, agent)
+  const full = { kind: 'find' as const, game: { mode: 'team' as const, map: 1, full: true }, kit }
+  for (const client of clients.slice(0, 9)) rooms.receive(client.peer, full, 0)
+  const first = clients[0]
+  rooms.receive(first.peer, { kind: 'start' }, 30)
+  assert.equal(
+    first.packets.some((p) => p.kind === 'frame'),
+    false,
+  )
+  const quick = agent()
+  rooms.receive(quick.peer, { ...full, game: { ...full.game, full: false } }, 40)
+  assert.notEqual(quick.latest('welcome').code, first.latest('welcome').code)
+  const missing = clients[4]
+  const { code, token } = missing.latest('welcome')
+  rooms.depart(missing.peer, 80)
+  rooms.receive(clients[9].peer, full, 90)
+  assert.equal(first.latest('lobby').members.length, 10)
+  assert.equal(
+    first.packets.some((p) => p.kind === 'frame'),
+    false,
+  )
+  const returned = agent()
+  rooms.receive(returned.peer, { kind: 'restore', code, token }, 200)
+  assert.equal(returned.latest('welcome').id, 4)
+  const state = first.latest('frame').state
+  assert.equal(state.actors.filter((a) => !a.bot).length, 10)
+  assert.equal(state.actors.filter((a) => a.team === 0).length, 5)
+  assert.deepEqual(state, returned.latest('frame').state)
+  assert.equal(
+    quick.packets.some((p) => p.kind === 'frame'),
+    false,
+  )
+})
+test('waiting seat cancellation frees a full-team slot for another player', () => {
+  const rooms = new Rooms(300)
+  const clients = Array.from({ length: 5 }, agent)
+  const queue = { kind: 'find' as const, game: { mode: 'pairs' as const, map: 1, full: true }, kit }
+  for (const a of clients.slice(0, 3)) rooms.receive(a.peer, queue, 0)
+  rooms.depart(clients[0].peer, 10, true)
+  rooms.receive(clients[3].peer, queue, 20)
+  assert.equal(clients[1].latest('welcome').id, 0)
+  assert.equal(
+    clients[1].packets.some((p) => p.kind === 'frame'),
+    false,
+  )
+  rooms.receive(clients[4].peer, queue, 25)
+  for (const a of clients.slice(1))
+    assert.equal(a.latest('frame').state.actors.filter((p) => !p.bot).length, 4)
+})
+
+test('an expired full-queue reservation pulls a waiting player forward with their original token', () => {
+  const rooms = new Rooms(400)
+  const [a, b, c, d, e, later, other] = Array.from({ length: 7 }, agent)
+  const req = { kind: 'find' as const, game: { mode: 'pairs' as const, full: true, map: 1 }, kit }
+  for (const client of [a, b, c]) rooms.receive(client.peer, req, 0)
+  const previous = a.latest('welcome').code
+  rooms.depart(a.peer, 10)
+  rooms.receive(d.peer, req, 20)
+  rooms.receive(other.peer, { ...req, game: { ...req.game, map: 2 } }, 25)
+  rooms.receive(e.peer, req, 30)
+  const ticket = e.latest('welcome')
+  assert.notEqual(ticket.code, previous)
+  rooms.step(425)
+  const moved = e.latest('welcome')
+  assert.equal(moved.code, previous)
+  assert.equal(moved.token, ticket.token)
+  assert.equal(moved.id, 3)
+  assert.equal(b.latest('frame').state.actors.filter((x) => !x.bot).length, 4)
+  assert.equal(
+    other.packets.some((x) => x.kind === 'frame'),
+    false,
+  )
+  assert.deepEqual(rooms.stats, { rooms: 2, players: 5 })
+  rooms.depart(e.peer, 458)
+  const invalid = agent()
+  rooms.receive(
+    invalid.peer,
+    { kind: 'restore', code: other.latest('welcome').code, token: ticket.token },
+    480,
+  )
+  assert.equal(invalid.latest('failed').kind, 'failed')
+  // Simulate losing the last welcome in transit. The original ticket still works.
+  rooms.receive(later.peer, { kind: 'restore', code: ticket.code, token: ticket.token }, 490)
+  assert.equal(later.latest('welcome').code, previous)
+  assert.equal(later.latest('welcome').id, 3)
+  assert.equal(later.latest('frame').offline.length, 0)
+  rooms.depart(later.peer, 500)
+  const again = agent()
+  rooms.receive(again.peer, { kind: 'restore', code: moved.code, token: moved.token }, 530)
+  assert.equal(again.latest('welcome').id, 3)
+})
+test('returning player fills an earlier public queue without moving another offline seat', () => {
+  const r = new Rooms(2900)
+  const [a, b, c, d, e, reconnected] = Array.from({ length: 6 }, agent)
+  const req = { kind: 'find' as const, game: { mode: 'pairs' as const, full: true, map: 1 }, kit }
+  for (const client of [a, b, c]) r.receive(client.peer, req, 0)
+  r.depart(a.peer, 25)
+  r.receive(d.peer, req, 45)
+  r.receive(e.peer, req, 47)
+  const { code, token } = e.latest('welcome')
+  r.depart(e.peer, 720)
+  r.step(3010)
+  assert.equal(
+    b.packets.some((p) => p.kind === 'frame'),
+    false,
+  )
+  r.receive(reconnected.peer, { kind: 'restore', code, token }, 3150)
+  assert.equal(reconnected.latest('welcome').code, b.latest('welcome').code)
+  assert.equal(reconnected.latest('frame').state.actors.length, 4)
+  assert.deepEqual(r.stats, { rooms: 1, players: 4 })
+})
+test('full queues expire after ten minutes without growth, not ten minutes since creation', () => {
+  const rooms = new Rooms()
+  const queue = { kind: 'find' as const, game: { mode: 'team' as const, full: true, map: 0 }, kit }
+  const [a, b, c] = Array.from({ length: 3 }, agent)
+  rooms.receive(a.peer, queue, 0)
+  rooms.receive(b.peer, queue, 300000)
+  rooms.receive(c.peer, queue, 599000)
+  rooms.step(600000)
+  assert.deepEqual(rooms.stats, { rooms: 1, players: 3 })
+  rooms.step(1199001)
+  assert.deepEqual(rooms.stats, { rooms: 0, players: 0 })
+})

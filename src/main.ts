@@ -173,7 +173,7 @@ function connect(intent: ClientMessage) {
   socket = conn
   conn.open(intent)
 }
-function openRoom(mode: 'find' | 'create' | 'join' | 'rank') {
+function openRoom(mode: 'find' | 'create' | 'join' | 'rank' | 'full') {
   const field = root.querySelector<HTMLInputElement>('#room-code')
   const kit = {
     weapon: profile.weapon,
@@ -197,8 +197,8 @@ function openRoom(mode: 'find' | 'create' | 'join' | 'rank') {
       difficulty: Number(root.querySelector<HTMLSelectElement>('#room-difficulty')?.value ?? 1),
     }
     connect({
-      kind: mode === 'rank' ? 'find' : mode,
-      game: { ...selectedRoom, ranked: mode === 'rank' },
+      kind: mode === 'create' ? 'create' : 'find',
+      game: { ...selectedRoom, ranked: mode === 'rank', full: mode === 'full' },
       kit,
     })
   }
@@ -563,6 +563,7 @@ function action(raw: string) {
       break
     case 'join':
     case 'rank':
+    case 'full':
     case 'find':
     case 'create':
       openRoom(act)
@@ -738,7 +739,7 @@ root.addEventListener('change', (ev) => {
   if (select instanceof HTMLSelectElement && select.id === 'room-mode') {
     selectedRoom = { mode: select.value as RoomMode, map: 0 }
     menu(roomOptions(selectedRoom, !!endpoint()))
-  } else save()
+  } else if (select instanceof HTMLInputElement && select.dataset.pref) save()
 })
 let spin: { id: number; x: number; y: number } | null = null
 canvas.addEventListener('pointerdown', (e) => {

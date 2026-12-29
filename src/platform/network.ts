@@ -9,6 +9,7 @@ import {
 import { type GameEvent, type State } from '../core/arena'
 import { idle, type Controls } from '../core/physics'
 import { lerp, wrap } from '../core/math'
+import { frameProtocol, parsePacket } from '../core/wire'
 
 export function endpoint(): string | null {
   const remote = import.meta.env.VITE_ROOM_URL as string | undefined
@@ -81,7 +82,7 @@ export class Connection {
     this.hooks.waiting(this.restore ? '正在恢复对局…' : '正在连接联机服务…')
     let ws: WebSocket
     try {
-      ws = this.socket = new WebSocket(this.url)
+      ws = this.socket = new WebSocket(this.url, frameProtocol)
     } catch {
       this.fail('无法连接联机服务')
       return
@@ -98,7 +99,7 @@ export class Connection {
       if (this.socket !== ws || this.stop) return
       let packet: ServerMessage
       try {
-        packet = JSON.parse(e.data)
+        packet = parsePacket(e.data)
       } catch {
         this.fail('联机服务返回了无效消息')
         return

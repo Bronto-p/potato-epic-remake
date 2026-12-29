@@ -54,6 +54,7 @@ export function readMessage(text: string): ClientMessage | null {
               mode: m.game.mode,
               map: m.game.map,
               difficulty: m.game.mode === 'salvage' ? (m.game.difficulty ?? 0) : 1,
+              full: m.kind === 'find' && m.game.mode !== 'duel' && m.game.full === true,
               ranked:
                 m.kind === 'find' &&
                 m.game.ranked === true &&
