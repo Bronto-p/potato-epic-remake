@@ -52,15 +52,10 @@ function blocked(surface: HTMLElement, el: HTMLElement) {
   const status = narrow ? 88 : 66
   if (intersects(box.left, box.top, box.width, status)) return true
   if (intersects(box.left + box.width / 2 - 20, box.top + box.height / 2 - 20, 40, 40)) return true
-  if (
-    intersects(
-      box.left + box.width / 2 - (narrow ? 84 : 131),
-      box.bottom - (narrow ? 49 : 110),
-      narrow ? 168 : 262,
-      narrow ? 49 : 110,
-    )
-  )
-    return true
+  const rack = surface.querySelector('.slots,.slot-guide')?.getBoundingClientRect()
+  const width = Math.max(narrow ? 210 : 314, rack?.width ?? 0)
+  const height = Math.max(narrow ? 54 : 115, rack?.height ? box.bottom - rack.top : 0)
+  if (intersects(box.left + (box.width - width) / 2, box.bottom - height, width, height, 2)) return true
   if (
     !narrow &&
     intersects(

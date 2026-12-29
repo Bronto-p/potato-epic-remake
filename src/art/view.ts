@@ -6,6 +6,7 @@ import * as T from 'three'
 import { Blocks, clear, group, unlit } from './blocks'
 import { makeAgent } from './agent'
 import { makeWeapon } from './weapons'
+import { Workbench, inspectionArea } from './workbench'
 import { scenery } from './world'
 import { type GameEvent, type State, training, trace, cameraActor } from '../core/arena'
 import { eye, type Actor } from '../core/physics'
@@ -34,7 +35,7 @@ export class View {
   private markers?: Objectives
   private world: ReturnType<typeof scenery>
   private hero?: Pilot
-  private display?: Weapon
+  private bench?: Workbench
   private current = ''
   private targets: T.Group[] = []
   private agents = new Map<number, Pilot>()
@@ -56,6 +57,7 @@ export class View {
   private width = 0
   private height = 0
   private lobbyBounds?: { top: number; bottom: number }
+  private fitting?: ReturnType<typeof inspectionArea>
   private time = 0
   private lastMap = -1
   private arena = false
@@ -133,7 +135,6 @@ export class View {
     this.markers = undefined
     this.flag = undefined
     this.hero = undefined
-    this.display = undefined
     this.current = ''
     this.lastMap = idx
     this.arena = idx >= 0
@@ -155,15 +156,11 @@ export class View {
       this.hero.root.removeFromParent()
       this.hero = undefined
     }
-    if (this.display) {
-      clear(this.display.root)
-      this.display.root.removeFromParent()
-      this.display = undefined
-    }
     this.rotation = 0
     this.tilt = 0
     if (kind === 'armory') {
-      this.display = makeWeapon(this.scene, gun, pattern, optic)
+      this.bench ??= new Workbench()
+      this.bench.equip(gun, pattern, optic)
     } else {
       this.hero = makeAgent(this.scene, skin, gun, 0, pattern, optic)
       this.hero.update(0, 0, 0, 0, 0, 0, true)
@@ -174,6 +171,8 @@ export class View {
     this.tilt = clamp(this.tilt + dy * 0.008, -0.65, 0.65)
   }
   frameLobby() {
+    if (this.current.endsWith('armory')) this.bench?.frame(this.reticleParent)
+    if (this.current.endsWith('gear')) this.fitting = inspectionArea(this.reticleParent)
     const head = this.reticleParent.querySelector('.home-head')
     const actions = this.reticleParent.querySelector('.home .hub')
     if (!head || !actions) return
@@ -184,42 +183,43 @@ export class View {
     }
   }
   private menu() {
+    if (this.current.endsWith('armory') && this.bench) {
+      this.bench.render(this.renderer, this.time, this.rotation, this.tilt)
+      return
+    }
     if (this.world.reflection) this.world.reflection.visible = this.renderer.shadowMap.enabled
     const t = this.time,
       aspect = this.width / this.height
     const stacked = this.current.endsWith('hero') && (this.width <= 590 || aspect <= 1.4)
     const portrait = stacked || aspect < 1 || this.width <= 590
+    const gear = this.current.endsWith('gear') ? this.fitting : undefined
     const small = this.height < 580
     this.camera.fov = portrait ? 48 : 38
     let centerY = portrait ? (small ? 0.55 : 0.62) : small ? 0.88 : 0.962
     const distance = portrait ? (small ? 3.91 : 4.27) : small ? 4.24 : 4.04
     let scale = portrait ? (small ? 0.84 : 0.966) : 0.994
-    if (stacked && this.lobbyBounds) {
+    if (gear || (stacked && this.lobbyBounds)) {
       // Frame the feet above the action bar and leave both ears below the
       // actual header. The scene still fills the viewport behind host chrome.
       const focal = this.height / (2 * Math.tan((this.camera.fov * PI) / 360))
-      const bottom = Math.min(this.height * 0.737, this.lobbyBounds.bottom)
+      const bottom = gear ? gear.bottom - 14 : Math.min(this.height * 0.737, this.lobbyBounds!.bottom)
       const pitch = Math.atan((bottom - this.height / 2) / focal) - Math.atan(1.21 / distance)
       centerY = 1.21 + distance * Math.tan(pitch)
-      const angle = pitch + Math.atan((this.height / 2 - this.lobbyBounds.top) / focal)
-      scale = clamp((1.21 + distance * Math.tan(angle)) / 2.12, 0.53, 1.05)
+      const top = gear ? gear.top + 13 : this.lobbyBounds!.top
+      const angle = pitch + Math.atan((this.height / 2 - top) / focal)
+      scale = clamp((1.21 + distance * Math.tan(angle)) / 2.12, gear ? 0.37 : 0.53, 1.05)
+      if (gear) scale = Math.min(scale, ((gear.right - gear.left) * distance) / (1.73 * focal))
     }
     this.camera.position.set(0.042 * Math.sin(t * 0.35), 1.21, distance)
     this.camera.lookAt(0, centerY, 0)
     this.camera.updateProjectionMatrix()
     const half = distance * Math.tan((this.camera.fov * PI) / 360) * aspect
     if (this.hero) {
-      const gear = this.current.endsWith('gear')
-      this.hero.root.position.set(portrait ? 0 : half * (gear ? -0.45 : -0.145), 0, 0)
+      const horizontal = gear ? (gear.left + gear.right) / this.width - 1 : portrait ? 0 : -0.145
+      this.hero.root.position.set(half * horizontal, 0, 0)
       this.hero.root.rotation.y = this.rotation + Math.sin(t * 0.51) * 0.045
       this.hero.root.scale.setScalar(scale)
       this.hero.update(t, 0, 0, 0, 0, 0, true)
-    }
-    if (this.display) {
-      const d = this.display.root
-      d.position.set(portrait ? 0.09 : -half * 0.38 + 0.24, portrait ? 1.28 : 1.06, 0)
-      d.rotation.set(this.tilt + 0.1, -1.02 + this.rotation + 0.16 * Math.sin(t * 0.75), 0.09, 'YXZ')
-      d.scale.setScalar(Math.min(2.55, half * (portrait ? 1.15 : 0.81)))
     }
     this.world.update(t)
     this.renderer.render(this.scene, this.camera)

@@ -4,6 +4,7 @@ import { type State } from '../core/arena'
 import { gearShop, gunLabel, salvageGoods, skills, valueOf } from '../core/operations'
 import { chapters, contracts, upgrades, rankTitle, secured } from '../core/career'
 import { icon } from './icons'
+import { signalTower, supplyPrint } from './symbols'
 import { displayCode, type Device } from '../core/bindings'
 
 export function commandCenter(p: Profile) {
@@ -12,7 +13,8 @@ export function commandCenter(p: Profile) {
   return panel(
     '风港指挥部',
     `<div class="operations">
-    <section class="dispatch">
+    <section class="dispatch route-story">
+      ${signalTower()}
       <div><b>航线故事　${Math.min(5, c.chapter + 1)} / 5</b><h3>${step?.title ?? '船队已返航'}</h3>
       <p>${step?.body ?? '五段航线全部完成。你可以再次巡航，或加入联机小队。'}</p></div>
       ${step ? btn('chapter', step.goal, 'go', 'primary') : btn('modes', '重新选择行动', 'go', 'primary')}
@@ -24,7 +26,7 @@ export function commandCenter(p: Profile) {
         (
           r,
           i,
-        ) => `<div class="mission-row"><div>${r.label}<small>${r.progress} / ${r.goal}　·　${r.pay} 补给券</small></div>
+        ) => `<div class="mission-row"><div>${r.label}<small>${r.progress} / ${r.goal}　·　${r.pay} 补给券</small><i class="duty"><i style="width:${(100 * r.progress) / r.goal}%"></i></i></div>
     <button data-act="claim-${i}" class="secondary" ${r.claimed || r.progress < r.goal ? 'disabled' : ''}>${r.claimed ? '已领取' : r.progress < r.goal ? '进行中' : '领取'}</button></div>`,
       )
       .join('')}
@@ -42,7 +44,7 @@ export function depot(p: Profile) {
        (
          good,
          i,
-       ) => `<div style="--rarity:#${good.color.toString(16)}"><b>${good.name}　×${c.stash[i]}</b><small>单价 ${good.value}</small>
+       ) => `<div>${supplyPrint(i)}<b>${good.name}　×${c.stash[i]}</b><small>单价 ${good.value} 券</small>
      <button class="secondary" data-act="sell-${i}" ${!c.stash[i] ? 'disabled' : ''}>${c.stash[i] ? '售出全部 +' + good.value * c.stash[i] : '暂无库存'}</button></div>`,
      )
      .join('')}</div>

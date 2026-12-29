@@ -1,4 +1,5 @@
 import { scopeMarkup } from './lens'
+import { gunArt } from './symbols'
 import type { FlightSchool } from '../core/academy'
 import { salvageGoods, skills } from '../core/operations'
 import { bag, shop } from './career'
@@ -12,7 +13,8 @@ import { displayCode, type Device } from '../core/bindings'
 import { icon } from './icons'
 import { board, btn } from './screens'
 
-const playerName = (s: State, id: number, me: number) => (id === me ? '你' : (s.actors[id]?.name ?? '队员'))
+const playerName = (s: State, id: number, me: number) =>
+  id === me ? '你' : (s.actors[id]?.name ?? '队员').replace(/^队员 /, '#').replace(/^巡逻员 /, '巡逻')
 export class Hud {
   private el: HTMLElement
   private refs: Record<string, HTMLElement> = {}
@@ -109,17 +111,17 @@ export class Hud {
     c.translate(120, 120)
     const unit = 212 / Math.max(f.width, f.length)
     c.scale(unit, unit)
-    c.fillStyle = '#172d3cd9'
+    c.fillStyle = '#211d19ed'
     c.fillRect(-f.width / 2, -f.length / 2, f.width, f.length)
     if (large) {
-      c.strokeStyle = '#afe6f51e'
+      c.strokeStyle = '#ffeec427'
       c.lineWidth = 0.28
       for (let x = -f.width / 2; x < f.width / 2; x += 5)
         for (let z = -f.length / 2; z < f.length / 2; z += 5) c.strokeRect(x, z, 5, 5)
     }
     for (const [index, q] of f.blocks.entries()) {
       if (q.kind === 'glass' && s.broken.includes(index)) continue
-      c.fillStyle = q.h > 1.3 ? '#9eb1b5' : '#506d78'
+      c.fillStyle = q.h > 1.3 ? '#bdb399' : '#706857'
       c.fillRect(q.x - q.w / 2, q.z - q.l / 2, q.w, q.l)
     }
     if (s.options.mode === 'zone') {
@@ -158,7 +160,7 @@ export class Hud {
       if (a.hp <= 0 || a.id === id) continue
       if (a.team !== me.team && !training(s.options.mode) && a.kick < 0.001 && !s.tactics?.reveal[id])
         continue
-      c.fillStyle = a.team === me.team ? '#74ffdf' : '#ff6b52'
+      c.fillStyle = a.team === me.team ? '#77adff' : '#ff5735'
       c.beginPath()
       c.arc(a.x, a.z, 1.08, 0, Math.PI * 2)
       c.fill()
@@ -171,7 +173,7 @@ export class Hud {
       c.scale(1 / unit, 1 / unit)
       c.fillText('北  /  ' + f.name, 0, -110)
       c.fillText(
-        s.salvage ? '绿色撤离点　橙色物资箱' : s.bomb ? '橙色装置　A / B 目标区域' : '青色队友　红色枪声',
+        s.salvage ? '绿色撤离点　橙色物资箱' : s.bomb ? '橙色装置　A / B 目标区域' : '蓝色队友　红色枪声',
         0,
         115,
       )
@@ -224,7 +226,7 @@ export class Hud {
     this.text(
       'numbers',
       prefs.fps
-        ? this.fps + ' FPS  ·  ' + (latency === undefined ? ratio.toFixed(2) + '×' : latency + ' ms')
+        ? this.fps + ' FPS\n' + (latency === undefined ? ratio.toFixed(2) + '×' : latency + ' ms')
         : '',
     )
     const self = me.team,
@@ -257,7 +259,7 @@ export class Hud {
       this.refs.slots.innerHTML = me.gear
         .map(
           ({ gun }, i) =>
-            `<button data-control="slot${i}" aria-label="切换${guns[gun].name}" class="${me.slot === i ? 'equipped' : ''}"><small>${i + 1}</small>${guns[gun].name}</button>`,
+            `<button data-control="slot${i}" aria-label="切换${guns[gun].name}" class="${me.slot === i ? 'equipped' : ''}"><small>${i + 1}</small>${gunArt(gun)}<b>${guns[gun].name}</b></button>`,
         )
         .join('')
     }
