@@ -25,4 +25,14 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Check the archived Toy package
+        if: hashFiles('release/SHA256SUMS') != ''
+        run: |
+          sha256sum -c release/SHA256SUMS
+          unzip -t release/potato-epic-remake-toy.zip
       - run: npm run release
+      - name: Verify a newly delivered package against the clean build
+        run: |
+          if ! git diff --quiet HEAD^ HEAD -- release/potato-epic-remake-toy.zip; then
+            sha256sum -c release/SHA256SUMS
+          fi
