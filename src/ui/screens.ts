@@ -1,3 +1,4 @@
+import { lettering, insignia, stamp, illustration, gunArt, sightArt } from './symbols'
 import { displayCode, type Binding, type Device } from '../core/bindings'
 import { type Icon, icon } from './icons'
 import { level, type Profile } from '../core/profile'
@@ -12,19 +13,6 @@ export const btn = (action: string, txt: string, ico?: Icon, cls = '', hint = tx
   `<button type="button" data-act="${action}" class="${cls}" aria-label="${hint}">${ico ? icon(ico) : ''}${txt ? '<span>' + txt + '</span>' : ''}</button>`
 const small = (action: string, label: string, ico: Icon) => btn(action, '', ico, 'small', label)
 const coin = (p: Profile) => `<span class="coin">${icon('coins')}${p.credits.toLocaleString('zh-CN')}</span>`
-const badge = `<img src="./mark.svg" class="badge" alt="">`
-export const modeIcons: Record<Mode, Icon> = {
-  duel: 'duel',
-  pairs: 'squad',
-  rush: 'bolt',
-  team: 'flag',
-  zone: 'aim',
-  range: 'range',
-  salvage: 'box',
-  breach: 'pins',
-  skills: 'bolt',
-  cup: 'award',
-}
 export const difficulties = ['新手', '标准', '精英']
 const brief: Record<Mode, string> = {
   duel: '1 VS 1',
@@ -38,37 +26,45 @@ const brief: Record<Mode, string> = {
   skills: '2 VS 2',
   cup: '8 人',
 }
+
+const actionButton = (action: Parameters<typeof stamp>[0], label: string) =>
+  `<button data-act="${action}" aria-label="${label}">${stamp(action)}<strong>${label}</strong></button>`
+function poster(mode: Mode, gun = 0) {
+  return `<div class="artwork art-${mode}" aria-hidden="true">${illustration(mode, gun)}</div>`
+}
 export function home(p: Profile, o: Options) {
   const mode = modes[o.mode]
   const map = o.mode === 'range' ? 3 : o.mode === 'salvage' ? 4 + o.map : o.map
+  const difficulty =
+    o.mode === 'range'
+      ? '移动靶'
+      : o.mode === 'salvage'
+        ? ['安全区', '警戒区', '高危区'][o.difficulty]
+        : difficulties[o.difficulty]
   return `<div class="home ui">
     <header class="home-head">
-      <div class="logo">${badge}<div><h1>风港行动</h1><b>BREAKWATER</b></div></div>
+      <div class="logo"><h1 aria-label="风港行动">${lettering()}</h1><b>BREAKWATER</b></div>
       <div class="tools">${coin(p)}${small('sound', '声音', p.prefs.muted ? 'mute' : 'sound')}${small('settings', '设置', 'settings')}</div>
     </header>
-    <button class="identity" data-act="command" aria-label="指挥部">
-      <strong>${icon('medal')} Lv.${level(p)}</strong><span>赤狐小队</span>
+    <button class="identity" data-act="records" aria-label="个人战绩">
+      ${insignia()}<span>赤狐小队</span><b>Lv.${level(p)}</b>
       <i><em style="width:${(p.xp % 250) / 2.5}%"></em></i>
     </button>
-    <nav class="missions">${btn('command', '指挥部', 'flag')}${btn('salvage', '搜打撤', 'box')}</nav>
+    <nav class="missions">${actionButton('command', '指挥部')}${actionButton('salvage', '搜打撤')}</nav>
     <div class="hub">
-      <button data-act="modes" class="current-mode">
-        <span class="key-art">${icon(modeIcons[o.mode])}</span>
-        <span class="mode-copy"><small>${brief[o.mode]} <i></i> ${o.mode === 'range' ? '训练' : '人机对战'}</small><b>${mode.title}</b><span>${mode.note}</span></span>
-        ${icon('next')}
+      <button data-act="modes" class="current-mode" aria-label="${mode.title} · 切换模式">
+        ${poster(o.mode, p.weapon)}
+        <span class="mode-copy"><small>${brief[o.mode]}　${o.mode === 'range' ? '训练' : o.mode === 'salvage' ? '单人' : '人机'}</small><b>${mode.title}</b></span>
+        <em>切换模式 ${icon('next')}</em>
       </button>
       <div class="params">
-        ${btn('maps', fields[map].name, 'pins', 'map-select')}
-        ${btn('difficulty', o.mode === 'range' ? '移动靶' : o.mode === 'salvage' ? ['安全区', '警戒区', '高危区'][o.difficulty] : difficulties[o.difficulty], 'bolt', 'difficulty')}
+        <button data-act="maps" class="map-select">${stamp('map')}<span>${fields[map].name}</span></button>
+        <button data-act="difficulty" class="difficulty"><i class="slope s${o.difficulty}" aria-hidden="true"><u></u><u></u><u></u></i>${difficulty}</button>
       </div>
-      <button class="deploy" data-act="start"><span>${o.mode === 'range' ? '进入靶场' : '开始行动'}</span><i></i>${icon('go')}</button>
+      <button class="deploy" data-act="start"><span>${o.mode === 'range' ? '进入靶场' : '开始行动'}</span>${stamp('chevrons')}</button>
     </div>
     <nav class="dock">
-      ${btn('loadout', '军械库', 'weapon')}
-      ${btn('wardrobe', '外观', 'coat')}
-      ${btn('records', '战绩', 'award')}
-      ${btn('guide', '训练', 'guide')}
-      ${btn('online', '联机', 'squad', 'multiplayer')}
+      ${actionButton('loadout', '军械库')}${actionButton('wardrobe', '外观')}${actionButton('records', '战绩')}${actionButton('guide', '训练')}${actionButton('online', '联机')}
     </nav>
   </div>`
 }
@@ -78,15 +74,19 @@ export function panel(title: string, inside: string, back = 'home', cls = '') {
     <div class="content">${inside}</div>
   </article></div>`
 }
+
 export function modesScreen(o: Options) {
   return panel(
     '选择行动',
-    `<div class="grid">${(Object.keys(modes) as Mode[])
+    `<div class="grid mode-grid">${(Object.keys(modes) as Mode[])
       .map(
-        (k) => `<button class="choice ${o.mode === k ? 'active' : ''}" data-act="mode-${k}">
-     ${icon(modeIcons[k])}<small>${brief[k]}</small><b>${modes[k].title}</b><span>${modes[k].note}</span></button>`,
+        (k) =>
+          `<button class="choice ${o.mode === k ? 'active' : ''}" aria-pressed="${o.mode === k}" data-act="mode-${k}"><div class="mode-cover">${poster(k)}<small>${brief[k]}</small></div>
+   <b>${modes[k].title}</b><span>${modes[k].note}</span></button>`,
       )
       .join('')}</div>`,
+    'home',
+    'mode-selector',
   )
 }
 export function mapsScreen(o: Options) {
@@ -96,9 +96,10 @@ export function mapsScreen(o: Options) {
     `<div class="grid maps">${maps
       .map(
         (f, i) => `<button class="choice ${i === o.map ? 'active' : ''}" data-act="map-${i}">
-    <svg viewBox="${o.mode === 'salvage' ? '-11 -13 66 78' : '0 0 44 52'}" class="minimap" aria-hidden="true"><path d="M1 1H43V51H1Z" fill="#131f29"/>
-    ${f.blocks.map((q) => `<rect x="${q.x + 22 - q.w / 2}" y="${q.z + 26 - q.l / 2}" width="${q.w}" height="${q.l}" fill="${q.h > 1.5 ? '#83b4bf' : '#51707c'}"/>`).join('')}
-    <circle cx="22" cy="47" r="1.7" fill="#36dcc9"/><circle cx="22" cy="5" r="1.7" fill="#ff7043"/></svg>
+    <svg viewBox="${-f.width / 2 - 1} ${-f.length / 2 - 1} ${f.width + 2} ${f.length + 2}" class="minimap" aria-hidden="true">
+    <rect x="${-f.width / 2}" y="${-f.length / 2}" width="${f.width}" height="${f.length}" fill="#2d2b27" stroke="#938c75" stroke-width=".4"/>
+    ${f.blocks.map((q) => `<rect x="${q.x - q.w / 2}" y="${q.z - q.l / 2}" width="${q.w}" height="${q.l}" fill="${q.h > 1.5 ? '#d7c9aa' : '#897f65'}"/>`).join('')}
+    ${f.spawns.map((p, j) => `<circle cx="${p.x}" cy="${p.z}" r="${j === 0 ? 1.5 : 0.88}" fill="${j >= 5 ? '#ff673d' : '#7eafff'}"/>`).join('')}</svg>
     <b>${f.name}</b><span>${f.title}</span></button>`,
       )
       .join('')}</div>`,
@@ -144,13 +145,19 @@ export function locker(p: Profile, tab: ArmTab, sample: number) {
         )
         .join('')
     : tab === 'optic'
-      ? optics.map((x, i) => btn('optic-' + i, x, 'aim', selected === i ? 'active' : '')).join('')
-      : (tab === 'secondary' ? secondaries : primary)
-          .map((i) =>
-            btn('gun-' + i, guns[i].name + ' · ' + guns[i].code, 'weapon', i === selected ? 'active' : ''),
+      ? optics
+          .map(
+            (x, i) =>
+              `<button data-act="optic-${i}" class="gear-piece ${selected === i ? 'active' : ''}" aria-pressed="${selected === i}">${sightArt(i)}<b>${x}</b></button>`,
           )
           .join('')
-  return `<div class="ui locker"><header class="sub-head">${small('home', '返回', 'back')}<h2>${tab === 'skin' ? '作战外观' : '军械库'}</h2>${coin(p)}</header>
+      : (tab === 'secondary' ? secondaries : primary)
+          .map(
+            (i) =>
+              `<button data-act="gun-${i}" aria-pressed="${i === selected}" class="gear-piece ${i === selected ? 'active' : ''}">${gunArt(i)}<span><b>${guns[i].name}</b><small>${guns[i].code}</small></span></button>`,
+          )
+          .join('')
+  return `<div class="ui locker ${tab === 'skin' ? 'clothing' : ''}"><header class="sub-head">${small('home', '返回', 'back')}<h2>${tab === 'skin' ? '作战外观' : '军械库'}</h2>${coin(p)}</header>
     <div class="locker-main sheet">
     ${
       tab === 'skin'
@@ -260,7 +267,7 @@ export function result(
   const [, , , , time, kills, deaths, accuracy, damage] = sortie(s, id, points, online)
   const displayed = [s.scores[own], Math.max(...s.scores.filter((_, team) => team !== own))]
   return `<div class="ui overlay end"><article class="sheet">
-    <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${s.forfeit ? '对手离场 · 判胜' : winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.forfeit ? '—' : s.salvage ? s.salvage.bag.length + ' 件' : s.options.mode === 'range' ? s.scores[0] + ' / ' + modes.range.target : displayed.map((n) => Math.floor(n)).join(' : ')}</strong></header>
+    <header class="finish ${win ? 'victory' : ''}">${insignia()}<div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${s.forfeit ? '对手离场 · 判胜' : winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.forfeit ? '—' : s.salvage ? s.salvage.bag.length + ' 件' : s.options.mode === 'range' ? s.scores[0] + ' / ' + modes.range.target : displayed.map((n) => Math.floor(n)).join(' : ')}</strong></header>
     <div class="content"><div class="performance">
     <div>击倒 / 阵亡<b>${kills} / ${deaths}</b></div><div>命中率<b>${accuracy < 0 ? '—' : accuracy + '%'}</b></div>
     <div>伤害<b>${damage}</b></div><div>战斗用时<b>${timeLabel(time)}</b></div></div>

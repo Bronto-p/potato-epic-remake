@@ -18,6 +18,7 @@ import { Connection, endpoint, RemoteMatch, savedSeat } from './platform/network
 import { type ClientMessage, type Lobby, type RoomMode, type Selection } from './core/protocol'
 import { roomOptions, lobby, linking } from './ui/online'
 import './ui/style.css'
+import './ui/harbor.css'
 import { View } from './art/view'
 import { Arena, defaults, modes, tick, type Mode, type Options } from './core/arena'
 import { primary, secondaries } from './core/gear'
@@ -317,6 +318,7 @@ function equipScreen() {
   const gun = tab === 'secondary' ? profile.sidearm : profile.weapon
   view.lobby(skin, gun, pattern, profile.optic, tab === 'skin' ? 'gear' : 'armory')
   menu(locker(profile, tab, sample))
+  view.frameLobby()
   root.querySelector('.locker .content')!.scrollTop = prevScroll
 }
 function start(opts: Options = choice) {

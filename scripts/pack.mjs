@@ -50,6 +50,7 @@ const injected = [...doc.matchAll(/<script\b[^>]*>/gi)].filter(
 if (injected.length !== 1) throw Error('Missing async Toy SDK')
 for (const [, url] of doc.matchAll(/(?:src|href)="([^"]+)"/g)) {
   if (url === sdk) continue
+  if (url === '#wp-title' && doc.includes('id="wp-title"')) continue
   if (!url.startsWith('./') || !files[url.slice(2)]) throw Error('Unsafe or absent relative asset: ' + url)
 }
 if (!files['harbor.mp3'] || !files['mark.svg']) throw Error('Missing runtime asset')
