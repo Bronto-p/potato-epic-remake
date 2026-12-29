@@ -1,0 +1,22 @@
+name: Verify
+on:
+  push:
+    branches: ['feat/**']
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Check patch and public files
+        run: |
+          git diff --check HEAD^ HEAD
+          test -s docs/PLAN.md
+          test -s docs/PROGRESS.md
+          test -s docs/original-audit.md
+          test -z "$(git ls-files -- docs/original docs/bilibili-preview .private .env)"

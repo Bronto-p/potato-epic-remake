@@ -11,3 +11,5 @@ docs/original/
 docs/bilibili-preview/
 .private/
 test-results/
+docs/compare/private/
+docs/compare/*-pair.*
