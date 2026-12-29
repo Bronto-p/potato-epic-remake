@@ -446,6 +446,12 @@ export class Toy {
   }
 }
 
+export const isPreviewPath = (path: string) => /^\/toy\/preview(?:\/|$)/.test(path)
+// The creator portal's phone mock-up overlays a status row and a capsule.
+// It is still a Web preview, without native getContainerState support.
+export function isPhoneMock(path: string, search: string) {
+  return isPreviewPath(path) && new URLSearchParams(search).get('mobile') === '1'
+}
 export function connectToy(toy: Toy) {
   const sdk = document.querySelector<HTMLScriptElement>('script[src*="toy-sdk.js"]')
   const boot = () => {
@@ -455,7 +461,7 @@ export function connectToy(toy: Toy) {
     }
     const isLocal =
       location.hostname === 'localhost' || location.hostname === '127.0.0.1' || location.hostname === '[::1]'
-    void toy.attach(window.toy, isLocal, /^\/toy\/preview(?:\/|$)/.test(location.pathname))
+    void toy.attach(window.toy, isLocal, isPreviewPath(location.pathname))
   }
   if (window.toy) boot()
   else {

@@ -55,6 +55,7 @@ export class View {
   private fast = 0
   private width = 0
   private height = 0
+  private lobbyBounds?: { top: number; bottom: number }
   private time = 0
   private lastMap = -1
   private arena = false
@@ -89,6 +90,7 @@ export class View {
     if (!width || !height) return
     this.width = width
     this.height = height
+    this.frameLobby()
     this.camera.aspect = this.hudCam.aspect = width / height
     const budget = Math.sqrt(2250000 / (width * height))
     this.renderer.setPixelRatio(Math.min(budget, window.devicePixelRatio, this.scale))
@@ -171,15 +173,37 @@ export class View {
     this.rotation += dx * 0.013
     this.tilt = clamp(this.tilt + dy * 0.008, -0.65, 0.65)
   }
+  frameLobby() {
+    const head = this.reticleParent.querySelector('.home-head')
+    const actions = this.reticleParent.querySelector('.home .hub')
+    if (!head || !actions) return
+    const top = this.reticleParent.getBoundingClientRect().top
+    this.lobbyBounds = {
+      top: head.getBoundingClientRect().bottom - top + 10,
+      bottom: actions.getBoundingClientRect().top - top - 17,
+    }
+  }
   private menu() {
     if (this.world.reflection) this.world.reflection.visible = this.renderer.shadowMap.enabled
     const t = this.time,
       aspect = this.width / this.height
-    const portrait = aspect < 1 || this.width <= 590
+    const stacked = this.current.endsWith('hero') && (this.width <= 590 || aspect <= 1.4)
+    const portrait = stacked || aspect < 1 || this.width <= 590
     const small = this.height < 580
     this.camera.fov = portrait ? 48 : 38
-    const centerY = portrait ? (small ? 0.55 : 0.62) : small ? 0.88 : 0.962
+    let centerY = portrait ? (small ? 0.55 : 0.62) : small ? 0.88 : 0.962
     const distance = portrait ? (small ? 3.91 : 4.27) : small ? 4.24 : 4.04
+    let scale = portrait ? (small ? 0.84 : 0.966) : 0.994
+    if (stacked && this.lobbyBounds) {
+      // Frame the feet above the action bar and leave both ears below the
+      // actual header. The scene still fills the viewport behind host chrome.
+      const focal = this.height / (2 * Math.tan((this.camera.fov * PI) / 360))
+      const bottom = Math.min(this.height * 0.737, this.lobbyBounds.bottom)
+      const pitch = Math.atan((bottom - this.height / 2) / focal) - Math.atan(1.21 / distance)
+      centerY = 1.21 + distance * Math.tan(pitch)
+      const angle = pitch + Math.atan((this.height / 2 - this.lobbyBounds.top) / focal)
+      scale = clamp((1.21 + distance * Math.tan(angle)) / 2.12, 0.53, 1.05)
+    }
     this.camera.position.set(0.042 * Math.sin(t * 0.35), 1.21, distance)
     this.camera.lookAt(0, centerY, 0)
     this.camera.updateProjectionMatrix()
@@ -188,7 +212,7 @@ export class View {
       const gear = this.current.endsWith('gear')
       this.hero.root.position.set(portrait ? 0 : half * (gear ? -0.45 : -0.145), 0, 0)
       this.hero.root.rotation.y = this.rotation + Math.sin(t * 0.51) * 0.045
-      this.hero.root.scale.setScalar(portrait ? (small ? 0.84 : 0.966) : 0.994)
+      this.hero.root.scale.setScalar(scale)
       this.hero.update(t, 0, 0, 0, 0, 0, true)
     }
     if (this.display) {

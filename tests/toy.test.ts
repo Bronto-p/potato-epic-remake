@@ -6,6 +6,7 @@ import {
   cloudKey,
   encode,
   safeInsets,
+  isPhoneMock,
   deadline,
   bests,
   type Container,
@@ -464,4 +465,13 @@ test('a save without browser storage stays usable and preserves preference refer
   assert.equal(before.fov, 84)
   assert.equal(progress.base(), 245)
   assert.equal(progress.save(), false)
+})
+
+test('only the creator phone mock receives desktop preview chrome compensation', () => {
+  assert.ok(isPhoneMock('/toy/preview/example/index.html', '?preview=1&mobile=1&theme=dark'))
+  assert.equal(isPhoneMock('/toy/preview/example/index.html', '?preview=1'), false)
+  assert.equal(isPhoneMock('/toy/preview/example/index.html', '?mobile=0'), false)
+  assert.equal(isPhoneMock('/toy/preview-other/index.html', '?mobile=1'), false)
+  assert.equal(isPhoneMock('/toy/production/index.html', '?mobile=1'), false)
+  assert.equal(isPhoneMock('/', '?mobile=1'), false)
 })

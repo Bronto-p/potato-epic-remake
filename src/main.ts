@@ -9,7 +9,7 @@ import {
 } from './core/bindings'
 import { calibrate } from './ui/calibrate'
 import { editorMarkup, editLayout } from './ui/touch'
-import { Toy, connectToy, message, safeInsets } from './platform/toy'
+import { Toy, connectToy, message, safeInsets, isPhoneMock } from './platform/toy'
 import { leaderboard, rankRows, syncScreen } from './ui/platform'
 import { commandCenter, depot, abilityPicker, summary } from './ui/career'
 import { applyRating, settle, rollover, claimDaily, upgrade, sell, chapters } from './core/career'
@@ -41,6 +41,7 @@ import { FlightSchool } from './core/academy'
 import { idle, type Controls } from './core/physics'
 
 performance.mark('windport-script')
+if (isPhoneMock(location.pathname, location.search)) document.documentElement.classList.add('phone-mock')
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
 const root = document.querySelector<HTMLElement>('#interface')!
 const toast = document.querySelector<HTMLElement>('#toast')!
@@ -220,6 +221,7 @@ const toy = new Toy({
     return true
   },
   viewport(state) {
+    document.documentElement.classList.remove('phone-mock')
     const insets = safeInsets(state)
     for (const [side, value] of Object.entries(insets))
       document.documentElement.style.setProperty('--' + side, value + 'px')
@@ -305,6 +307,7 @@ function backHome() {
   pad.suspend()
   view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
   root.innerHTML = home(profile, choice)
+  view.frameLobby()
   if (toy.conflict) notify('云端存档待选择 · 请打开设置')
 }
 function equipScreen() {

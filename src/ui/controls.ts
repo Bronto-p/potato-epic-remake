@@ -37,7 +37,9 @@ export class Input {
   get touch() {
     return (
       this.device.input === 'touch' ||
-      (this.device.input === 'auto' && matchMedia('(pointer: coarse)').matches)
+      (this.device.input === 'auto' &&
+        (document.documentElement.classList.contains('phone-mock') ||
+          matchMedia('(pointer: coarse)').matches))
     )
   }
   get showBoard() {
