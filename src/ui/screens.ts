@@ -17,6 +17,10 @@ export const modeIcons: Record<Mode, Icon> = {
   team: 'flag',
   zone: 'aim',
   range: 'range',
+  salvage: 'box',
+  breach: 'pins',
+  skills: 'bolt',
+  cup: 'award',
 }
 export const difficulties = ['新手', '标准', '精英']
 const brief: Record<Mode, string> = {
@@ -26,19 +30,24 @@ const brief: Record<Mode, string> = {
   rush: '6 人',
   zone: '5 VS 5',
   range: '12 靶',
+  salvage: '搜集',
+  breach: '5 VS 5',
+  skills: '2 VS 2',
+  cup: '8 人',
 }
 export function home(p: Profile, o: Options) {
   const mode = modes[o.mode]
-  const map = o.mode === 'range' ? 3 : o.map
+  const map = o.mode === 'range' ? 3 : o.mode === 'salvage' ? 4 + o.map : o.map
   return `<div class="home ui">
     <header class="home-head">
       <div class="logo">${badge}<div><h1>风港行动</h1><b>BREAKWATER</b></div></div>
       <div class="tools">${coin(p)}${small('sound', '声音', p.prefs.muted ? 'mute' : 'sound')}${small('settings', '设置', 'settings')}</div>
     </header>
-    <button class="identity" data-act="records" aria-label="战绩">
+    <button class="identity" data-act="command" aria-label="指挥部">
       <strong>${icon('medal')} Lv.${level(p)}</strong><span>赤狐小队</span>
       <i><em style="width:${(p.xp % 250) / 2.5}%"></em></i>
     </button>
+    <nav class="missions">${btn('command', '指挥部', 'flag')}${btn('salvage', '搜打撤', 'box')}</nav>
     <div class="hub">
       <button data-act="modes" class="current-mode">
         <span class="key-art">${icon(modeIcons[o.mode])}</span>
@@ -47,7 +56,7 @@ export function home(p: Profile, o: Options) {
       </button>
       <div class="params">
         ${btn('maps', fields[map].name, 'pins', 'map-select')}
-        ${btn('difficulty', o.mode === 'range' ? '移动靶' : difficulties[o.difficulty], 'bolt', 'difficulty')}
+        ${btn('difficulty', o.mode === 'range' ? '移动靶' : o.mode === 'salvage' ? ['安全区', '警戒区', '高危区'][o.difficulty] : difficulties[o.difficulty], 'bolt', 'difficulty')}
       </div>
       <button class="deploy" data-act="start"><span>${o.mode === 'range' ? '进入靶场' : '开始行动'}</span><i></i>${icon('go')}</button>
     </div>
@@ -78,13 +87,13 @@ export function modesScreen(o: Options) {
   )
 }
 export function mapsScreen(o: Options) {
+  const maps = o.mode === 'salvage' ? fields.slice(4) : fields.slice(0, 3)
   return panel(
     '选择战区',
-    `<div class="grid maps">${fields
-      .slice(0, 3)
+    `<div class="grid maps">${maps
       .map(
         (f, i) => `<button class="choice ${i === o.map ? 'active' : ''}" data-act="map-${i}">
-    <svg viewBox="0 0 44 52" class="minimap" aria-hidden="true"><path d="M1 1H43V51H1Z" fill="#131f29"/>
+    <svg viewBox="${o.mode === 'salvage' ? '-11 -13 66 78' : '0 0 44 52'}" class="minimap" aria-hidden="true"><path d="M1 1H43V51H1Z" fill="#131f29"/>
     ${f.blocks.map((q) => `<rect x="${q.x + 22 - q.w / 2}" y="${q.z + 26 - q.l / 2}" width="${q.w}" height="${q.l}" fill="${q.h > 1.5 ? '#83b4bf' : '#51707c'}"/>`).join('')}
     <circle cx="22" cy="47" r="1.7" fill="#36dcc9"/><circle cx="22" cy="5" r="1.7" fill="#ff7043"/></svg>
     <b>${f.name}</b><span>${f.title}</span></button>`,
@@ -100,7 +109,7 @@ export function guide() {
     <dt>移动 / 静步</dt><dd>WASD · Shift</dd><dt>跳跃 / 滑铲</dt><dd>空格 · 跑动时 C</dd>
     <dt>开火 / 开镜</dt><dd>左键或 K · 右键或 L</dd><dt>换弹 / 切换武器</dt><dd>R · 1 / 2 / 3</dd>
     <dt>探头 / 转向</dt><dd>Q / E · 方向键</dd><dt>计分板 / 暂停</dt><dd>Tab · Esc</dd></dl>
-    <h3>双指操作</h3><p>左侧摇杆移动。右侧滑动瞄准，按住开火键也能拖动准星。设置可增大按键，启用左手开火或辅助射击。</p>
+    <h3>行动规则</h3><p>撤离需靠近箱子按住 F 搜索，在绿色撤离圈内停留。H 使用急救包。按 M 查看大地图，Tab 查看背包。安全区阵亡会保留物资，警戒和高危区只保留保险格物资。</p><p>双点攻防在准备期点选采购。进攻方把干扰器带到 A 或 B 区，按住 F 安装。防守方到装置旁按住 F 解除。每四轮交换一次攻守，先赢五局获胜。</p><p>特遣对决按 F 使用所选技能。淘汰杯连续赢下三局夺冠，超时平分由守方晋级。</p><h3>双指操作</h3><p>左侧摇杆移动。右侧滑动瞄准，按住开火键也能拖动准星。设置可增大按键，启用左手开火或辅助射击。</p>
     ${btn('range', '进入靶场', 'range', 'primary')}</div>`,
   )
 }
@@ -187,6 +196,8 @@ export function settings(p: Preferences, back: string) {
     ${toggle('shake', '镜头律动')}
     ${toggle('fps', '性能显示')}
     ${toggle('muted', '静音')}
+    ${toggle('music', '大厅配乐')}
+    ${slider('musicVolume', '音乐音量', 0, 1, 0.05)}
     ${slider('volume', '音量', 0, 1, 0.05)}
   </div>`,
     back,
@@ -218,14 +229,22 @@ export function pause(online = false) {
     'narrow',
   )
 }
-export function result(s: State, id: number, points: number, credits: number, xp: number, online = false) {
+export function result(
+  s: State,
+  id: number,
+  points: number,
+  credits: number,
+  xp: number,
+  online = false,
+  extra = '',
+) {
   const winner = s.winner
   const win = winner === s.actors[id].team
   const own = s.actors[id].team
   const displayed = [s.scores[own], Math.max(...s.scores.filter((_, team) => team !== own))]
   return `<div class="ui overlay end"><article class="sheet">
-    <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${s.forfeit ? '对手离场 · 判胜' : winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.forfeit ? '—' : displayed.map((n) => Math.floor(n)).join(' : ')}</strong></header>
-    <div class="content">${board(s, id)}<div class="earn"><span>作战分 <b>${points}</b></span><span>补给券 <b>+${credits}</b></span><span>经验 <b>+${xp}</b></span></div></div>
+    <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${s.forfeit ? '对手离场 · 判胜' : winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.forfeit ? '—' : s.salvage ? s.salvage.bag.length + ' 件' : s.options.mode === 'range' ? s.scores[0] + ' / ' + modes.range.target : displayed.map((n) => Math.floor(n)).join(' : ')}</strong></header>
+    <div class="content">${extra}${board(s, id)}<div class="earn"><span>作战分 <b>${points}</b></span><span>补给券 <b>+${credits}</b></span><span>经验 <b>+${xp}</b></span></div></div>
     <footer>${btn('home', '返回大厅', 'home')}${online ? btn('online', '联机大厅', 'squad', 'primary') : btn('restart', '再来一局', 'reload', 'primary')}</footer>
   </article></div>`
 }

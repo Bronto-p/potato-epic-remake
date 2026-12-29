@@ -1,3 +1,6 @@
+import { commandCenter, depot, abilityPicker, summary } from './ui/career'
+import { applyRating, settle, rollover, claimDaily, upgrade, sell, chapters } from './core/career'
+import { buy } from './core/operations'
 import { Connection, endpoint, RemoteMatch, savedSeat } from './platform/network'
 import { type ClientMessage, type Lobby, type RoomMode, type Selection } from './core/protocol'
 import { roomOptions, lobby, linking } from './ui/online'
@@ -149,9 +152,15 @@ function connect(intent: ClientMessage) {
   socket = conn
   conn.open(intent)
 }
-function openRoom(mode: 'find' | 'create' | 'join') {
+function openRoom(mode: 'find' | 'create' | 'join' | 'rank') {
   const field = root.querySelector<HTMLInputElement>('#room-code')
-  const kit = { weapon: profile.weapon, sidearm: profile.sidearm, skin: profile.skin }
+  const kit = {
+    weapon: profile.weapon,
+    sidearm: profile.sidearm,
+    skin: profile.skin,
+    skill: profile.career.skill,
+    rating: profile.career.elo,
+  }
   if (mode === 'join') {
     const code = field?.value.trim() ?? ''
     if (!/^\d{6}$/.test(code)) {
@@ -164,8 +173,13 @@ function openRoom(mode: 'find' | 'create' | 'join') {
     selectedRoom = {
       mode: root.querySelector<HTMLSelectElement>('#room-mode')!.value as RoomMode,
       map: Number(root.querySelector<HTMLSelectElement>('#room-map')!.value),
+      difficulty: Number(root.querySelector<HTMLSelectElement>('#room-difficulty')?.value ?? 1),
     }
-    connect({ kind: mode, game: selectedRoom, kit })
+    connect({
+      kind: mode === 'rank' ? 'find' : mode,
+      game: { ...selectedRoom, ranked: mode === 'rank' },
+      kit,
+    })
   }
 }
 
@@ -188,6 +202,7 @@ function backHome() {
   hud = null
   id = 0
   stage = 'home'
+  sound.menu(true)
   pad.suspend()
   view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
   root.innerHTML = home(profile, choice)
@@ -207,7 +222,9 @@ function start(opts: Options = choice) {
     weapon: profile.weapon,
     sidearm: profile.sidearm,
     skin: profile.skin,
-    seed: Math.floor(Math.random() * 1e8),
+    skill: profile.career.skill,
+    upgrades: [...profile.career.upgrades],
+    seed: opts.daily ?? Math.floor(Math.random() * 1e8),
   }
   const g = new Arena(o)
   active = g
@@ -222,6 +239,7 @@ function play(reset = false) {
   if (!active) return
   const s = active.state
   if (reset) pad.sync(s.actors[id])
+  sound.menu(false)
   pad.enabled = true
   hud = new Hud(root, s, prefs, pad.touch)
   last = performance.now()
@@ -248,8 +266,15 @@ function finish() {
   const reward =
     s.forfeit && !s.actors.some((a) => a.dealt > 0) ? { points: 0, credits: 0, xp: 0 } : award(profile, s, id)
   const online = active instanceof RemoteMatch
+  let extra = summary(s)
+  if (reward.points > 0 || !s.forfeit) {
+    const gain = settle(profile, s, id, reward.points, online)
+    if (s.options.ranked)
+      extra += '<p>竞技分 ' + profile.career.elo + '（' + (gain.delta >= 0 ? '+' : '') + gain.delta + '）</p>'
+  }
+  sound.menu(true)
   if (online) terminate()
-  root.innerHTML = result(s, id, reward.points, reward.credits, reward.xp, online)
+  root.innerHTML = result(s, id, reward.points, reward.credits, reward.xp, online, extra)
   save()
 }
 function settingsMenu() {
@@ -263,6 +288,7 @@ function changeSetting(key: string) {
   else if (key === 'reticle') prefs.reticle = (prefs.reticle + 1) % 4
   else if (
     key === 'muted' ||
+    key === 'music' ||
     key === 'shake' ||
     key === 'third' ||
     key === 'fps' ||
@@ -282,10 +308,86 @@ function action(raw: string) {
   const [act, arg] = raw.split('-'),
     n = Number(arg)
   switch (act) {
+    case 'command':
+      rollover(profile.career)
+      menu(commandCenter(profile))
+      break
+    case 'chapter': {
+      const chapter = profile.career.chapter
+      const scene = chapters[chapter]
+      if (scene) start({ ...choice, mode: scene.mode, map: scene.map, chapter, difficulty: 0 })
+      break
+    }
+    case 'daily': {
+      rollover(profile.career)
+      const daily = profile.career.day
+      start({
+        ...choice,
+        mode: (['rush', 'pairs', 'zone'] as const)[daily % 3],
+        map: Math.floor(daily / 3) % 3,
+        daily,
+        difficulty: 1,
+      })
+      break
+    }
+    case 'warehouse':
+      menu(depot(profile))
+      break
+    case 'upgrade':
+      if (!upgrade(profile, n)) notify('补给券不足')
+      else {
+        save()
+        menu(depot(profile))
+        notify('工坊升级完成')
+      }
+      break
+    case 'sell': {
+      const total = sell(profile, n)
+      if (total) {
+        save()
+        menu(depot(profile))
+        notify('售出物资 · +' + total + ' 券')
+      }
+      break
+    }
+    case 'claim':
+      if (claimDaily(profile, n)) {
+        save()
+        menu(commandCenter(profile))
+        notify('奖励已入账')
+      }
+      break
+    case 'abilities':
+      menu(abilityPicker(profile))
+      break
+    case 'skill':
+      profile.career.skill = n
+      save()
+      menu(abilityPicker(profile))
+      break
+    case 'special':
+      choice.mode = 'skills'
+      choice.map %= 3
+      backHome()
+      break
+    case 'salvage':
+      choice.mode = 'salvage'
+      choice.map = 0
+      choice.difficulty = 0
+      backHome()
+      break
+    case 'buy':
+      if (active instanceof RemoteMatch) socket?.post({ kind: 'buy', sku: n })
+      else if (active && !buy(active.state, id, n)) notify('作战点不足或采购时间已过')
+      break
+    case 'radar':
+      hud?.toggleMap()
+      break
     case 'online':
       roomForm()
       break
     case 'join':
+    case 'rank':
     case 'find':
     case 'create':
       openRoom(act)
@@ -311,6 +413,16 @@ function action(raw: string) {
       break
     case 'home':
     case 'exit':
+      if (
+        act === 'exit' &&
+        active instanceof RemoteMatch &&
+        active.state.options.ranked &&
+        active.state.phase !== 'over'
+      ) {
+        const change = applyRating(profile.career, false)
+        save()
+        notify('主动退出排位 · 竞技分 ' + change)
+      }
       backHome()
       break
     case 'start':
@@ -335,6 +447,12 @@ function action(raw: string) {
       break
     case 'mode':
       if (arg in modes) choice.mode = arg as Mode
+      if (choice.mode !== 'salvage') choice.map %= 3
+      else choice.difficulty = 0
+      if (choice.mode === 'skills') {
+        menu(abilityPicker(profile))
+        break
+      }
       backHome()
       break
     case 'maps':
@@ -423,13 +541,19 @@ root.addEventListener('input', (e) => {
   const el = e.target
   if (!(el instanceof HTMLInputElement)) return
   const k = el.dataset.pref
-  if (k === 'volume' || k === 'fov' || k === 'sensitivity' || k === 'touchSize') {
+  if (k === 'volume' || k === 'musicVolume' || k === 'fov' || k === 'sensitivity' || k === 'touchSize') {
     prefs[k] = Number(el.value)
     el.nextElementSibling!.textContent = el.value
     sound.set()
   }
 })
-root.addEventListener('change', save)
+root.addEventListener('change', (ev) => {
+  const select = ev.target
+  if (select instanceof HTMLSelectElement && select.id === 'room-mode') {
+    selectedRoom = { mode: select.value as RoomMode, map: 0 }
+    menu(roomOptions(selectedRoom, !!endpoint()))
+  } else save()
+})
 let spin: { id: number; x: number; y: number } | null = null
 canvas.addEventListener('pointerdown', (e) => {
   if (active) return
@@ -448,6 +572,16 @@ for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
   })
 window.addEventListener('keydown', (e) => {
   if (e.repeat) return
+  if (
+    stage === 'match' &&
+    active?.state.bomb &&
+    active.state.phase === 'count' &&
+    /^Digit[1-6]$/.test(e.code)
+  ) {
+    action('buy-' + (Number(e.code.at(-1)) - 1))
+    return
+  }
+  if (stage === 'match' && e.code === 'KeyM') hud?.toggleMap()
   if (e.code === 'Enter' && (e.target as HTMLElement)?.id === 'room-code') {
     action('join')
     return
@@ -460,6 +594,7 @@ function park() {
   pad.clear()
 }
 document.addEventListener('visibilitychange', () => {
+  sound.set()
   if (document.hidden) park()
 })
 window.addEventListener('blur', park)
@@ -496,6 +631,7 @@ function frame(now: number) {
       sound.event(ev, s, id)
       view.event(ev, id)
     }
+    if (s.bomb && s.phase === 'count') pad.freeCursor()
     sound.step(s, id)
     hud?.update(s, id, elapsed, prefs, pad.showBoard, view.ratio, needsHelp, profile.optic, socket?.latency)
     if (s.phase === 'over') finish()

@@ -9,6 +9,9 @@ export class Sound {
   private out?: GainNode
   private noise?: AudioBuffer
   private lastStep = 0
+  private musicGain?: GainNode
+  private lobby = true
+  private loading = false
   constructor(private prefs: Preferences) {}
   unlock() {
     if (!window.AudioContext) return
@@ -24,7 +27,39 @@ export class Sound {
     this.set()
     if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
   }
+  private async loadTrack() {
+    const ctx = this.ctx
+    if (!ctx || !this.out || this.loading || this.musicGain) return
+    this.loading = true
+    try {
+      const response = await fetch('./harbor.mp3')
+      if (!response.ok) return
+      const buffer = await ctx.decodeAudioData(await response.arrayBuffer())
+      const track = ctx.createBufferSource()
+      const gain = (this.musicGain = ctx.createGain())
+      gain.gain.value = 0
+      track.buffer = buffer
+      track.loop = true
+      track.connect(gain)
+      gain.connect(this.out)
+      track.start()
+      this.set()
+    } catch {
+      /* Offline playback and silent browsers still support the game. */
+    }
+  }
+  menu(on: boolean) {
+    this.lobby = on
+    this.set()
+  }
   set() {
+    if (this.prefs.music && !this.prefs.muted && this.lobby) void this.loadTrack()
+    if (this.ctx && this.musicGain)
+      this.musicGain.gain.setTargetAtTime(
+        this.prefs.music && this.lobby && !document.hidden ? this.prefs.musicVolume : 0,
+        this.ctx.currentTime,
+        0.11,
+      )
     if (this.out && this.ctx)
       this.out.gain.setTargetAtTime(
         this.prefs.muted ? 0 : this.prefs.volume * 0.6,

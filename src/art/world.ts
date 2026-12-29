@@ -1,3 +1,4 @@
+import { landmarks } from './landmarks'
 import * as T from 'three'
 import { Blocks, group, label, unlit, paneMat } from './blocks'
 import { random, TAU } from '../core/math'
@@ -118,7 +119,7 @@ function ship(b: Blocks, x: number, z: number, scale: number) {
   }
 }
 
-function vista(parent: T.Group, theme: Theme, lobby: boolean) {
+function vista(parent: T.Group, theme: Theme, lobby: boolean, large: boolean) {
   const b = new Blocks(),
     c = new Blocks(),
     snow = theme === 'ice',
@@ -176,16 +177,16 @@ function vista(parent: T.Group, theme: Theme, lobby: boolean) {
       b.box(x, h - 3.1 - j, z + 2.07, 3.62, 0.51, 0.082, snow ? 0xffc373 : 0x486a78)
   }
   if (theme === 'port' || theme === 'range') {
-    crane(b, -29, -2, -38, 1.35, 1)
-    crane(b, 25, -2, -40, 1.75, -1)
-    if (!lobby) crane(b, -30, -1, 31, 1.34, 1)
-    ship(b, lobby ? -0.8 : 3, lobby ? -29 : -39, 0.86)
-    for (let i = 0; i < 6; i++) pine(b, -24 + i * 9, 0, 32, 7 + (i % 3), false)
+    crane(b, -29, -2, large ? -47 : -38, 1.35, 1)
+    crane(b, 25, -2, large ? -50 : -40, 1.75, -1)
+    if (!lobby) crane(b, -30, -1, large ? 48 : 31, 1.34, 1)
+    ship(b, lobby ? -0.8 : 3, lobby ? -29 : large ? -52 : -39, 0.86)
+    for (let i = 0; i < 6; i++) pine(b, -24 + i * 9, 0, large ? 52 : 32, 7 + (i % 3), false)
   }
   if (snow) {
     for (let k = 0; k < 31; k++) {
-      const x = Math.cos(k * 1.71) * 39,
-        z = Math.sin(k * 1.71) * 40
+      const x = Math.cos(k * 1.71) * (large ? 56 : 39),
+        z = Math.sin(k * 1.71) * (large ? 58 : 40)
       pine(b, x, -1, z, 5 + rng() * 9, true)
     }
   }
@@ -354,7 +355,7 @@ function surroundings(b: Blocks, f: Field) {
       b.box(x, 1.2, z, 4, 2.7, 7.2, paint[(i + 2) % 4])
       b.box(x, 2.75, z, 4.3, 0.33, 7.6, iron)
       b.box(x, 2.98, z, 3.2, 0.24, 6.6, night ? 0xd8eff9 : 0xb2babb)
-      if (i === 1) crane(b, x, 1, z + 3, 0.67, -s)
+      if (i === 1 && f.theme === 'port') crane(b, x, 1, z + 3, 0.67, -s)
     }
     for (const k of [-1, 1]) {
       const x = k * (w / 2 - 1.4),
@@ -436,7 +437,7 @@ export function scenery(parent: T.Scene, f: Field, lobby = false) {
   )
   sun.position.set(-19, lobby ? 16 : 27, lobby ? 24 : 14)
   sun.castShadow = true
-  const extent = lobby ? 6 : 31
+  const extent = lobby ? 6 : f.length > 60 ? 49 : 31
   Object.assign(sun.shadow.camera, {
     left: -extent,
     right: extent,
@@ -453,7 +454,8 @@ export function scenery(parent: T.Scene, f: Field, lobby = false) {
   const rim = new T.DirectionalLight(night ? 0x44bbff : 0xffc185, lobby ? 1.89 : 0.69)
   rim.position.set(4, 5, -8)
   root.add(hemi, sun, rim)
-  vista(root, theme, lobby)
+  vista(root, theme, lobby, f.length > 60)
+  const animateLandmarks = lobby ? null : landmarks(root, f)
   const glass = new Map<number, T.Mesh>()
   const reflection = lobby ? hangar(root) : null
   if (!lobby) {
@@ -519,6 +521,7 @@ export function scenery(parent: T.Scene, f: Field, lobby = false) {
     glass,
     reflection,
     update(t: number) {
+      animateLandmarks?.(t)
       sea.material.uniforms.time.value = t
       gulls.forEach((g, i) => {
         g.position.x = ((i * 1.81 + t * 0.72 + 17) % 50) - 25

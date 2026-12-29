@@ -147,7 +147,66 @@ function range() {
   for (let i = 0; i < 5; i++) f.blocks.push(block('crate', -12 + 6 * i, -25.5, 3.5, 2, 2))
   return f
 }
-export const fields = [port(), mesa(), ice(), range()]
+function district(n: number): Field {
+  const boxes: Block[] = []
+  const yard: Field = {
+    name: ['浮桥货场', '赭石采掘区', '雪松观测营', '海风集市'][n],
+    title: ['晴昼 · 近海堆场', '日落 · 山谷矿区', '夜雪 · 雷达哨所', '晴昼 · 商贸市街'][n],
+    theme: n === 1 ? 'mesa' : n === 2 ? 'ice' : 'port',
+    width: 64,
+    length: 76,
+    spawns: [point(0, 32), point(-3, 32), point(3, 32)],
+    flags: [point(0, -32), point(27, 9), point(-27, -9)],
+    blocks: boxes,
+  }
+  for (const side of [-1, 1]) {
+    const mirror = side === 1 ? n : (n + 2) % 4
+    for (let row = 0; row < 4; row++) {
+      const z = 23 - row * 15 + side * 2
+      const a = (row + mirror) % 4
+      const x = side * (8 + (a % 2) * 2)
+      if (a === 0) {
+        boxes.push(block('bunker', x, z, 8, 4.7, 6), block('crate', x + side * 5.4, z, 2.4, 2, 2.4))
+        boxes.push(block('barrier', x, z - 5, 5, 1.02, 1))
+      } else if (a === 1) {
+        boxes.push(
+          block('cargo', x, z, 3.1, 3.2, 8.4, n % 3),
+          block('cargo', x + side * 5.6, z - 2.6, 7.4, 3.2, 3.1, (n + 2) % 4),
+        )
+        boxes.push(
+          block('step', x - side * 2.6, z + 1, 1.8, 0.88, 2),
+          block('crate', x + side * 3, z + 1, 2, 1.75, 2),
+        )
+      } else if (a === 2) {
+        boxes.push(block('wall', x, z, 10, 1.06, 0.84), block('glass', x, z, 10, 2.1, 0.24, 0, 1.06))
+        boxes.push(
+          block('silo', x + side * 5, z - 3, 3.45, 5, 3.45),
+          block('drum', x - side * 4, z + 1, 1, 1.3, 1, 1),
+        )
+      } else {
+        boxes.push(
+          block('silo', x + side * 2, z, 5.5, 6, 5.5),
+          block('crate', x - side * 2, z - 3, 2.2, 2.2, 2.2),
+        )
+        boxes.push(block('barrier', x - side * 1.2, z + 3, 4.2, 1, 0.9))
+      }
+      const outside = side * 23
+      if (n === 2 || n === 3) boxes.push(block('bunker', outside, z, 5.7, 3.5 + row * 0.88, 7.7))
+      else boxes.push(block('cargo', outside, z, 3.2, 3.15, 7.4, row % 4))
+      boxes.push(block('crate', outside - side * 3.3, z + 4, 1.9, 1, 1.9))
+    }
+    boxes.push(block('barrier', side * 3.6, 28, 4.2, 1, 1), block('wall', side * 5, -29, 4.8, 1.4, 1))
+    for (let j = 0; j < 3; j++) boxes.push(block('crate', side * 29, 24 - j * 23, 2.4, 2.7, 2.4))
+  }
+  // Keep two continuous through streets, then put a different landmark on each skyline.
+  if (n === 1) boxes.push(block('bunker', -15, -31, 8, 9, 5), block('silo', 13, 31, 4, 7, 4))
+  if (n === 2) boxes.push(block('silo', -11, 31, 5.6, 8.3, 5.6), block('silo', 15, -30.4, 4.6, 6, 4.6))
+  if (n === 3) for (const d of [-1, 1]) boxes.push(block('cargo', d * 13, -30.5, 8, 3.12, 3.2, 2))
+  return yard
+}
+const districts = () => [0, 1, 2, 3].map(district)
+
+export const fields = [port(), mesa(), ice(), range(), ...districts()]
 export function obstacle(field: Field, broken: number[], origin: Point, dir: Point, limit = Infinity) {
   let index = -1,
     dist = limit

@@ -1,3 +1,4 @@
+import { buy } from '../src/core/operations'
 import { randomBytes, randomInt } from 'node:crypto'
 import { Arena, defaults, modes } from '../src/core/arena'
 import { idle, magazine, type Controls } from '../src/core/physics'
@@ -21,6 +22,7 @@ type Seat = {
   until: number
   seq: number
   input: Controls
+  useTap: boolean
   tap: boolean
   last: number
 }
@@ -62,8 +64,8 @@ export class Rooms {
   get stats() {
     return { rooms: this.rooms.size, players: this.connected.size }
   }
-  private findMatch(game: Selection, except?: Room) {
-    return [...this.rooms.values()].find(
+  private findMatch(game: Selection, rating = 1000, except?: Room) {
+    const matches = [...this.rooms.values()].filter(
       (r) =>
         r !== except &&
         r.publicMatch &&
@@ -71,8 +73,17 @@ export class Rooms {
         r.seats.length === 1 &&
         r.seats[0].peer &&
         r.game.mode === game.mode &&
-        r.game.map === game.map,
+        r.game.map === game.map &&
+        (r.game.difficulty ?? 1) === (game.difficulty ?? 1) &&
+        Boolean(r.game.ranked) === Boolean(game.ranked),
     )
+    if (game.ranked)
+      matches.sort(
+        (a, b) =>
+          Math.abs((a.seats[0].kit.rating ?? 1000) - rating) -
+          Math.abs((b.seats[0].kit.rating ?? 1000) - rating),
+      )
+    return matches[0]
   }
   private create(game: Selection, publicMatch: boolean, now: number) {
     let code: string
@@ -102,6 +113,7 @@ export class Rooms {
       until: 0,
       seq: -1,
       input: idle(),
+      useTap: false,
       tap: false,
       last: 0,
     }
@@ -124,8 +136,11 @@ export class Rooms {
     r.seats.forEach((seat, i) => {
       const a = r.arena!.state.actors[i]
       a.skin = seat.kit.skin
-      if (!['duel', 'pairs'].includes(opts.mode)) a.gear[0] = magazine(seat.kit.weapon)
-      a.gear[1] = magazine(seat.kit.sidearm)
+      if (r.arena!.state.tactics) r.arena!.state.tactics.abilities[i] = seat.kit.skill ?? 0
+      if (!r.arena!.state.bomb) {
+        if (!['duel', 'pairs'].includes(opts.mode)) a.gear[0] = magazine(seat.kit.weapon)
+        a.gear[1] = magazine(seat.kit.sidearm)
+      }
       seat.input = idle(a.yaw, a.pitch)
     })
     this.frame(r)
@@ -164,13 +179,14 @@ export class Rooms {
           old.end('本席位已在新连接恢复')
         }
         if (room.publicMatch && !room.arena && room.seats.length === 1) {
-          const waiting = this.findMatch(room.game, room)
+          const waiting = this.findMatch(room.game, seat.kit.rating, room)
           if (waiting) {
             this.rooms.delete(room.code)
             return this.join(waiting, peer, seat.kit)
           }
         }
         seat.tap = false
+        seat.useTap = false
         seat.peer = peer
         seat.until = 0
         seat.seq = -1
@@ -192,7 +208,7 @@ export class Rooms {
       }
       if (msg.kind === 'create' || msg.kind === 'find') {
         if (msg.kind === 'find') {
-          const waiting = this.findMatch(msg.game)
+          const waiting = this.findMatch(msg.game, msg.kit.rating)
           if (waiting) return this.join(waiting, peer, msg.kit)
         }
         if (this.rooms.size >= this.limit) return fail(peer, '房间已满，请稍后重试')
@@ -219,12 +235,18 @@ export class Rooms {
       }
       return
     }
+    if (msg.kind === 'buy') {
+      buy(r.arena.state, r.seats.indexOf(seat), msg.sku)
+      return
+    }
     if (msg.kind !== 'input' || msg.seq <= seat.seq || r.arena.state.phase !== 'active') return
     // Multiple packets can arrive in one tick. Preserve pending edges but use the latest movement.
     msg.input.jump ||= seat.input.jump
     msg.input.reload ||= seat.input.reload
     if (msg.input.slot < 0) msg.input.slot = seat.input.slot
     seat.tap ||= msg.input.fire
+    seat.useTap ||= msg.input.use
+    msg.input.heal ||= seat.input.heal
     seat.input = msg.input
     seat.seq = msg.seq
     seat.last = now
@@ -236,6 +258,7 @@ export class Rooms {
     this.connected.delete(peer)
     seat.peer = null
     seat.tap = false
+    seat.useTap = false
     seat.input = idle(seat.input.yaw, seat.input.pitch)
     seat.until = now + this.keepMs
     if (leave || r.closed) this.remove(r, seat, now)
@@ -304,8 +327,14 @@ export class Rooms {
         if (now - seat.last > 300) {
           seat.input = idle(a.yaw, a.pitch)
           seat.tap = false
+          seat.useTap = false
         }
-        inputs.set(i, seat.tap ? { ...seat.input, fire: true } : seat.input)
+        inputs.set(
+          i,
+          seat.tap || seat.useTap
+            ? { ...seat.input, fire: seat.tap || seat.input.fire, use: seat.useTap || seat.input.use }
+            : seat.input,
+        )
       }
       const before = active.state.phase
       const down = r.seats.map((_, i) => active.state.actors[i].hp <= 0)
@@ -313,6 +342,8 @@ export class Rooms {
       for (const [i, seat] of r.seats.entries()) {
         const a = active.state.actors[i]
         seat.tap = false
+        seat.useTap = false
+        seat.input.heal = false
         seat.input.jump = false
         seat.input.reload = false
         seat.input.slot = -1
@@ -322,7 +353,8 @@ export class Rooms {
           a.gear[0] = magazine(seat.kit.weapon)
           a.gear[1] = magazine(seat.kit.sidearm)
         }
-        if (before === 'break' && active.state.phase === 'count') a.gear[1] = magazine(seat.kit.sidearm)
+        if (!active.state.bomb && before === 'break' && active.state.phase === 'count')
+          a.gear[1] = magazine(seat.kit.sidearm)
       }
       if (active.state.phase === 'over') {
         r.closed = true

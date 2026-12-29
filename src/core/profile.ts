@@ -1,3 +1,4 @@
+import { careerStart, loadCareer, type Career } from './career'
 import { defaultLook, type Preferences } from './settings'
 import { guns, patterns, primary, secondaries, skins } from './gear'
 import { type State, spreadScore, training } from './arena'
@@ -20,6 +21,7 @@ export interface Profile {
   optic: number
   prefs: Preferences
   intro: boolean
+  career: Career
 }
 export const initial = (): Profile => ({
   version: 1,
@@ -40,6 +42,7 @@ export const initial = (): Profile => ({
   optic: 1,
   prefs: defaultLook(),
   intro: false,
+  career: careerStart(),
 })
 export const storageKey = 'windport_v1'
 export function unpack(raw: string | null): Profile | null {
@@ -65,6 +68,7 @@ export function unpack(raw: string | null): Profile | null {
     profile.ownedSkins |= 1
     profile.ownedPaint |= 1
     profile.intro = data.intro === true
+    profile.career = loadCareer(data.career)
     if (primary.includes(data.weapon)) profile.weapon = data.weapon
     if (secondaries.includes(data.sidearm)) profile.sidearm = data.sidearm
     if (Number.isInteger(data.optic) && data.optic >= 0 && data.optic <= 6) profile.optic = data.optic
@@ -73,12 +77,23 @@ export function unpack(raw: string | null): Profile | null {
     if (Number.isInteger(data.pattern) && patterns[data.pattern] && profile.ownedPaint & (1 << data.pattern))
       profile.pattern = data.pattern
     const p = profile.prefs
-    for (const k of ['shake', 'third', 'muted', 'fps', 'autoFire', 'assist', 'invert', 'leftFire'] as const)
+    for (const k of [
+      'shake',
+      'third',
+      'muted',
+      'music',
+      'fps',
+      'autoFire',
+      'assist',
+      'invert',
+      'leftFire',
+    ] as const)
       if (typeof data.prefs[k] === 'boolean') p[k] = data.prefs[k]
     for (const [k, min, max] of [
       ['fov', 55, 92],
       ['sensitivity', 0.3, 2.5],
       ['volume', 0, 1],
+      ['musicVolume', 0, 1],
       ['reticle', 0, 3],
       ['touchSize', 0.85, 1.35],
     ] as const) {

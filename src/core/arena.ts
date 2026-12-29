@@ -1,3 +1,17 @@
+import {
+  activate,
+  buy,
+  newTactics,
+  makeSalvage,
+  newBomb,
+  runBomb,
+  runSalvage,
+  bombGoal,
+  type Salvage,
+  type Demolition,
+  type Bracket,
+  type Tactics,
+} from './operations'
 import { clamp, flat, fwd, random, rayBox, wrap, type Point } from './math'
 import { fields, height, isSolid, obstacle, point, type Field } from './maps'
 import { guns, primary } from './gear'
@@ -38,6 +52,24 @@ export const modes = {
     seconds: 300,
     note: '进入信标范围，独占区域积累分数',
   },
+  salvage: {
+    title: '物资撤离',
+    size: 3,
+    team: 3,
+    target: 2,
+    seconds: 210,
+    note: '搜索补给箱，到达绿圈后等待撤离',
+  },
+  breach: {
+    title: '双点攻防',
+    size: 10,
+    team: 5,
+    target: 5,
+    seconds: 95,
+    note: '占领 A 或 B，安装或解除干扰器',
+  },
+  cup: { title: '八人淘汰杯', size: 2, team: 1, target: 3, seconds: 60, note: '单败淘汰，连续赢下三场决斗' },
+  skills: { title: '特遣对决', size: 4, team: 2, target: 12, seconds: 210, note: '使用特技，先拿十二次击倒' },
   range: {
     title: '海岸靶场',
     size: 1,
@@ -56,6 +88,11 @@ export interface Options {
   skin: number
   difficulty: number
   seed: number
+  chapter?: number
+  daily?: number
+  ranked?: boolean
+  skill?: number
+  upgrades?: number[]
 }
 export function defaults(): Options {
   return { mode: 'duel', map: 0, weapon: 0, sidearm: 1, skin: 0, difficulty: 1, seed: 12345 }
@@ -89,10 +126,15 @@ export interface State {
   flag: number
   occupier: number
   forfeit?: boolean
+  salvage?: Salvage
+  bomb?: Demolition
+  cup?: Bracket
+  tactics?: Tactics
 }
 const botNames = ['甲板长', '疾风', '鲸落', '栖羽', '松子', '红隼', '浮光', '南星', '归潮', '阿橙']
 const FFA = (mode: Mode) => mode === 'rush'
-export const roundBased = (mode: Mode) => mode === 'duel' || mode === 'pairs'
+export const roundBased = (mode: Mode) =>
+  mode === 'duel' || mode === 'pairs' || mode === 'cup' || mode === 'breach'
 export const training = (mode: Mode) => mode === 'range'
 export const RULE_HZ = 60
 export const tick = 1 / RULE_HZ
@@ -159,6 +201,8 @@ export class Arena {
   constructor(opts: Options = defaults(), players = 1) {
     const o = { ...opts }
     if (training(o.mode)) o.map = 3
+    else if (o.mode === 'salvage') o.map = 4 + Math.abs(o.map % 4)
+    else o.map = o.map % 3
     this.field = fields[o.map]
     this.nav = new Navigator(this.field)
     this.rng = random(o.seed)
@@ -181,6 +225,33 @@ export class Arena {
       winner: -1,
       flag: 0,
       occupier: -1,
+    }
+    if (o.mode === 'salvage') {
+      const crew = clamp(players, 1, 3)
+      const m = (this.state.salvage = makeSalvage(this.state, crew, this.rng))
+      this.state.time = 1.8
+      for (let i = 0; i < crew; i++) {
+        const a = actor(i, '队员 ' + (i + 1), 0, false, this.field.spawns[i], o.weapon, o.skin)
+        a.gear[1] = magazine(o.sidearm)
+        a.armor = 30 + (o.upgrades?.[1] ?? 0) * 10
+        actors.push(a)
+      }
+      for (let k = 0; k < 4 + o.difficulty * 2; k++) {
+        const a = actor(crew + k, '巡逻员 ' + (k + 1), 1, true, m.guards[k], [1, 3, 6, 0][k % 4], (k + 1) % 5)
+        a.hp = [55, 82, 100][o.difficulty]
+        a.armor = o.difficulty * 7
+        actors.push(a)
+      }
+      for (const a of actors)
+        this.minds.push({
+          target: -1,
+          seen: 0,
+          next: 0,
+          patrol: { ...a },
+          phase: this.rng() * 6,
+          route: a.id % 3,
+        })
+      return
     }
     for (let id = 0; id < rule.size; id++) {
       const team = FFA(o.mode) ? id : id % 2
@@ -205,6 +276,13 @@ export class Arena {
         route: Math.floor(this.rng() * 3),
       })
     }
+    if (o.mode === 'breach') this.shopPhase()
+    if (o.mode === 'skills') this.state.tactics = newTactics(this.state)
+    if (o.mode === 'cup') {
+      const roster = ['你', ...botNames.slice(0, 7)]
+      this.state.cup = { survivors: roster, history: [] }
+      actors[1].name = roster[1]
+    }
     if (training(o.mode)) {
       this.state.time = 1
       for (let k = 0; k < 5; k++)
@@ -212,6 +290,38 @@ export class Arena {
           actor(k + 1, '靶标 ' + (k + 1), 1, true, point((k - 2) * 5, 7 - Math.abs(k - 2) * 10), 0, 0),
         )
     }
+  }
+  private shopPhase() {
+    const s = this.state
+    s.time = 8
+    s.bomb = newBomb(s, s.bomb)
+    for (const a of s.actors)
+      if (a.bot) {
+        const short = [1, 2, 1, 2][a.id % 4]
+        buy(s, a.id, s.bomb.cash[a.id] > 1700 ? 3 : short)
+        buy(s, a.id, 0)
+      }
+  }
+  private nextStage(winner: number) {
+    const s = this.state,
+      cup = s.cup!
+    cup.history.push(cup.survivors.slice())
+    const next = [cup.survivors[winner]]
+    // Off-screen competitors use the same fixed-step simulation, with no rendering.
+    for (let i = 2; i < cup.survivors.length; i += 2) {
+      const duel = new Arena({ ...s.options, mode: 'duel', seed: Math.floor(this.rng() * 1e8) }, 0)
+      duel.state.phase = 'active'
+      duel.state.time = 36
+      for (let j = 0; j < 2161 && duel.state.phase === 'active'; j++) {
+        duel.advance(new Map())
+        duel.drain()
+      }
+      let victor = duel.state.winner
+      if (victor === -1) victor = Number(duel.state.actors[1].dealt > duel.state.actors[0].dealt)
+      next.push(cup.survivors[i + victor])
+    }
+    cup.survivors = next
+    if (winner === 0 && next.length > 1) s.actors[1].name = next[1]
   }
   private spawn(id: number): Point {
     const spots = this.field.spawns
@@ -259,6 +369,7 @@ export class Arena {
     for (const b of s.actors) {
       if (b.hp <= 0 || a.team === b.team) continue
       const d = flat(a, b)
+      if (s.salvage && a.team === 1 && d > [12, 18, 23][diff] && b.kick < 0.0001) continue
       if (d >= dist || !sight(this.field, s.broken, a, b)) continue
       dist = d
       target = b
@@ -325,6 +436,31 @@ export class Arena {
       input.reload = wep.left < def.mag * 0.6
       if (a.slot !== 0 && a.gear[0].stock) input.slot = 0
     }
+    if (s.salvage && a.team === 1 && !target) {
+      const home = s.salvage.guards[a.id - s.salvage.crew]
+      const waypoint = point(
+        home.x + Math.cos(now * 0.46 + m.phase) * 3,
+        home.z + Math.sin(now * 0.46 + m.phase) * 3,
+      )
+      const next = this.nav.next(a, waypoint)
+      input.yaw = a.yaw + clamp(wrap(Math.atan2(next.x - a.x, a.z - next.z) - a.yaw), -dt * 3.2, dt * 3.2)
+      input.f = flat(a, waypoint) > 0.9 ? 0.35 : 0
+    }
+    if (s.bomb) {
+      const goal = bombGoal(s, a),
+        d = flat(a, goal),
+        offense = a.team === s.bomb.offense
+      const primary = a.id === s.bomb.carrier || (s.bomb.carrier < 0 && offense && !s.bomb.planted)
+      if (primary || !target || (s.bomb.planted && !offense)) {
+        const route = this.nav.next(a, goal)
+        const turn = Math.atan2(route.x - a.x, a.z - route.z) - input.yaw
+        input.use = (a.id === s.bomb.carrier && d < 2.55) || (s.bomb.planted && !offense && d < 1.8)
+        input.x = input.use ? 0 : Math.sin(turn)
+        input.f = input.use ? 0 : Math.cos(turn)
+        if (input.use) input.fire = false
+      }
+    }
+    if (s.tactics) input.use = !!target && s.tactics.wait[a.id] <= 0 && m.seen > 0.24
     if (o.mode === 'zone' && a.id % 5 !== 4) {
       const flag = this.field.flags[s.flag]
       if (flat(a, flag) > 3.25) {
@@ -379,7 +515,8 @@ export class Arena {
           enemy.deaths++
           enemy.dead = training(s.options.mode) ? 1.15 : 2.5
           a.score += 100 + (head ? 35 : 0)
-          if (!roundBased(s.options.mode) && s.options.mode !== 'zone') s.scores[a.team]++
+          if (s.bomb) s.bomb.cash[a.id] += 220
+          if (!roundBased(s.options.mode) && !s.salvage && s.options.mode !== 'zone') s.scores[a.team]++
         }
       } else if (wall.index >= 0 && dist === wall.dist && this.field.blocks[wall.index].kind === 'glass') {
         s.broken.push(wall.index)
@@ -402,6 +539,12 @@ export class Arena {
 
   private control(a: Actor, i: Controls, dt: number) {
     const s = this.state
+    a.using = i.use
+    if (s.tactics) activate(s, a, i.use, dt)
+    if (s.salvage && a.team === 0 && i.heal && a.hp < 100 && s.salvage.kits[a.id] > 0) {
+      s.salvage.kits[a.id]--
+      a.hp = Math.min(100, a.hp + 44)
+    }
     a.cool = Math.max(0, a.cool - dt)
     a.invuln = Math.max(0, a.invuln - dt)
     a.switchTime = Math.max(0, a.switchTime - dt)
@@ -451,11 +594,31 @@ export class Arena {
     const s = this.state,
       mode = s.options.mode,
       rule = modes[mode]
+    if (s.salvage) {
+      const victor = runSalvage(s, dt)
+      if (victor !== -1) this.finish(victor, true)
+      return
+    }
+    if (s.bomb) {
+      const victor = runBomb(s, dt)
+      if (victor !== -1) {
+        s.scores[victor]++
+        this.finish(victor, s.scores[victor] >= rule.target)
+      }
+      return
+    }
     if (roundBased(mode)) {
       const hp = [0, 0]
       for (const a of s.actors) hp[a.team] += a.hp
       if (!hp[0] || !hp[1] || s.time <= 0) {
         const win = hp[0] === hp[1] ? -1 : Number(hp[1] > hp[0])
+        if (s.cup) {
+          const victor = win === -1 ? 1 : win
+          s.scores[victor]++
+          this.nextStage(victor)
+          this.finish(victor, victor !== 0 || s.round >= 3)
+          return
+        }
         if (win !== -1) s.scores[win]++
         const over = s.round >= 5 || Math.max(...s.scores) >= rule.target
         const winner = s.scores[0] === s.scores[1] ? -1 : Number(s.scores[1] > s.scores[0])
@@ -492,6 +655,7 @@ export class Arena {
         for (const a of s.actors) this.reset(a, true)
         s.time = 1.8
         s.phase = 'count'
+        if (s.bomb) this.shopPhase()
         s.winner = -1
         this.events.push({ type: 'round', by: s.round })
       }
@@ -507,7 +671,7 @@ export class Arena {
     s.elapsed += dt
     for (const a of s.actors) {
       if (a.hp <= 0) {
-        if (!roundBased(mode)) {
+        if (!roundBased(mode) && !s.salvage) {
           a.dead -= dt
           if (a.dead <= 0) this.reset(a, false)
         }
