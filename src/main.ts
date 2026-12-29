@@ -1,0 +1,352 @@
+import './ui/style.css'
+import { View } from './art/view'
+import { Arena, defaults, modes, tick, type Mode, type Options } from './core/arena'
+import { primary, secondaries } from './core/gear'
+import { restore, persist, award, unlock } from './core/profile'
+import { Input } from './ui/controls'
+import { Hud } from './ui/hud'
+import {
+  guide,
+  home,
+  locker,
+  mapsScreen,
+  modesScreen,
+  pause,
+  records,
+  result,
+  settings,
+  type ArmTab,
+} from './ui/screens'
+import { Sound } from './platform/sound'
+import { idle, type Controls } from './core/physics'
+
+const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
+const root = document.querySelector<HTMLElement>('#interface')!
+const toast = document.querySelector<HTMLElement>('#toast')!
+const profile = restore()
+const prefs = profile.prefs
+const sound = new Sound(prefs)
+const view = new View(canvas)
+const choice = defaults()
+const pad = new Input(
+  canvas,
+  prefs,
+  () => togglePause(),
+  () => {
+    prefs.third = !prefs.third
+    save()
+  },
+)
+let stage: 'home' | 'menu' | 'match' | 'pause' | 'result' = 'home'
+let tab: ArmTab = 'primary',
+  sample = 0
+let active: Arena | null = null
+let hud: Hud | null = null
+let id = 0,
+  accumulator = 0,
+  last = performance.now()
+let toastHandle = 0,
+  needsHelp = false
+const commands = new Map<number, Controls>()
+const look = () => ({ ...prefs, pattern: profile.pattern, optic: profile.optic })
+function notify(msg: string) {
+  toast.textContent = msg
+  toast.classList.add('live')
+  clearTimeout(toastHandle)
+  toastHandle = window.setTimeout(() => toast.classList.remove('live'), 2000)
+}
+function save() {
+  if (!persist(profile)) notify('此浏览器未允许存档，进度仅在本次保留')
+}
+function menu(markup: string) {
+  stage = 'menu'
+  root.innerHTML = markup
+}
+function backHome() {
+  active = null
+  hud = null
+  id = 0
+  stage = 'home'
+  pad.suspend()
+  view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
+  root.innerHTML = home(profile, choice)
+}
+function equipScreen() {
+  const prevScroll = root.querySelector('.locker .content')?.scrollTop ?? 0
+  const skin = tab === 'skin' ? sample : profile.skin
+  const pattern = tab === 'paint' ? sample : profile.pattern
+  const gun = tab === 'secondary' ? profile.sidearm : profile.weapon
+  view.lobby(skin, gun, pattern, profile.optic, tab === 'skin' ? 'gear' : 'armory')
+  menu(locker(profile, tab, sample))
+  root.querySelector('.locker .content')!.scrollTop = prevScroll
+}
+function start(opts: Options = choice) {
+  const o = {
+    ...opts,
+    weapon: profile.weapon,
+    sidearm: profile.sidearm,
+    skin: profile.skin,
+    seed: Math.floor(Math.random() * 1e8),
+  }
+  const g = new Arena(o)
+  active = g
+  id = 0
+  needsHelp = !profile.intro || o.mode === 'range'
+  profile.intro = true
+  view.enter(g.state)
+  play(true)
+  save()
+}
+function play(reset = false) {
+  if (!active) return
+  const s = active.state
+  if (reset) pad.sync(s.actors[id])
+  pad.enabled = true
+  hud = new Hud(root, s, prefs, pad.touch)
+  last = performance.now()
+  accumulator = 0
+  stage = 'match'
+}
+function togglePause() {
+  if (!active) return
+  if (stage === 'match') {
+    pad.suspend()
+    stage = 'pause'
+    root.innerHTML = pause()
+  } else if (stage === 'pause') play()
+}
+function finish() {
+  if (!active || stage !== 'match') return
+  const s = active.state
+  stage = 'result'
+  pad.suspend()
+  const reward = award(profile, s, id)
+  root.innerHTML = result(s, id, reward.points, reward.credits, reward.xp)
+  save()
+}
+function settingsMenu() {
+  menu(settings(prefs, active ? 'paused' : 'home'))
+}
+function changeSetting(key: string) {
+  if (key === 'input')
+    prefs.input = prefs.input === 'auto' ? 'touch' : prefs.input === 'touch' ? 'keys' : 'auto'
+  else if (key === 'quality')
+    prefs.quality = prefs.quality === 'auto' ? 'high' : prefs.quality === 'high' ? 'low' : 'auto'
+  else if (key === 'reticle') prefs.reticle = (prefs.reticle + 1) % 4
+  else if (
+    key === 'muted' ||
+    key === 'shake' ||
+    key === 'third' ||
+    key === 'fps' ||
+    key === 'assist' ||
+    key === 'autoFire' ||
+    key === 'invert' ||
+    key === 'leftFire'
+  )
+    prefs[key] = !prefs[key]
+  sound.set()
+  save()
+  const top = root.querySelector('.content')?.scrollTop ?? 0
+  settingsMenu()
+  root.querySelector('.content')!.scrollTop = top
+}
+function action(raw: string) {
+  const [act, arg] = raw.split('-'),
+    n = Number(arg)
+  switch (act) {
+    case 'home':
+    case 'exit':
+      backHome()
+      break
+    case 'start':
+      start()
+      break
+    case 'range':
+      start({ ...choice, mode: 'range' })
+      break
+    case 'restart':
+      if (active) start(active.state.options)
+      break
+    case 'pause':
+    case 'resume':
+      togglePause()
+      break
+    case 'paused':
+      stage = 'pause'
+      root.innerHTML = pause()
+      break
+    case 'modes':
+      menu(modesScreen(choice))
+      break
+    case 'mode':
+      if (arg in modes) choice.mode = arg as Mode
+      backHome()
+      break
+    case 'maps':
+      if (choice.mode === 'range') menu(modesScreen(choice))
+      else menu(mapsScreen(choice))
+      break
+    case 'map':
+      choice.map = n
+      backHome()
+      break
+    case 'difficulty':
+      if (choice.mode === 'range') menu(guide())
+      else {
+        choice.difficulty = (choice.difficulty + 1) % 3
+        backHome()
+      }
+      break
+    case 'loadout':
+      tab = 'primary'
+      equipScreen()
+      break
+    case 'wardrobe':
+      tab = 'skin'
+      sample = profile.skin
+      equipScreen()
+      break
+    case 'tab':
+      tab = arg as ArmTab
+      sample = profile.pattern
+      equipScreen()
+      break
+    case 'gun':
+      if (primary.includes(n)) profile.weapon = n
+      else if (secondaries.includes(n)) profile.sidearm = n
+      save()
+      equipScreen()
+      break
+    case 'optic':
+      profile.optic = n
+      save()
+      equipScreen()
+      break
+    case 'sample':
+      sample = n
+      equipScreen()
+      break
+    case 'equip':
+      if (!unlock(profile, tab === 'skin' ? 'skin' : 'pattern', sample)) {
+        notify('补给券不足 · 完成行动可以获得')
+        return
+      }
+      save()
+      equipScreen()
+      break
+    case 'settings':
+      settingsMenu()
+      break
+    case 'set':
+      changeSetting(arg)
+      break
+    case 'sound':
+      prefs.muted = !prefs.muted
+      sound.set()
+      save()
+      backHome()
+      break
+    case 'records':
+      menu(records(profile))
+      break
+    case 'guide':
+      menu(guide())
+      break
+  }
+}
+
+document.addEventListener('pointerdown', () => sound.unlock(), { once: true })
+document.addEventListener('pointerup', () => sound.unlock())
+document.addEventListener('keydown', () => sound.unlock(), { once: true })
+root.addEventListener('click', (e) => {
+  const btn = (e.target as Element)?.closest<HTMLButtonElement>('[data-act]')
+  if (!btn?.dataset.act || btn.disabled) return
+  sound.ui()
+  action(btn.dataset.act)
+})
+root.addEventListener('input', (e) => {
+  const el = e.target
+  if (!(el instanceof HTMLInputElement)) return
+  const k = el.dataset.pref
+  if (k === 'volume' || k === 'fov' || k === 'sensitivity' || k === 'touchSize') {
+    prefs[k] = Number(el.value)
+    el.nextElementSibling!.textContent = el.value
+    sound.set()
+  }
+})
+root.addEventListener('change', save)
+let spin: { id: number; x: number; y: number } | null = null
+canvas.addEventListener('pointerdown', (e) => {
+  if (active) return
+  spin = { id: e.pointerId, x: e.clientX, y: e.clientY }
+  if (e.isTrusted) canvas.setPointerCapture(e.pointerId)
+})
+canvas.addEventListener('pointermove', (e) => {
+  if (spin?.id !== e.pointerId || active) return
+  view.spin(e.clientX - spin.x, e.clientY - spin.y)
+  spin.x = e.clientX
+  spin.y = e.clientY
+})
+for (const ev of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  canvas.addEventListener(ev, () => {
+    spin = null
+  })
+window.addEventListener('keydown', (e) => {
+  if (e.repeat) return
+  if (e.code === 'Escape' && stage === 'menu') action(active ? 'paused' : 'home')
+  else if (e.code === 'Enter' && stage === 'home' && !(e.target instanceof HTMLButtonElement)) start()
+})
+function park() {
+  if (stage === 'match') togglePause()
+  pad.clear()
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) park()
+})
+window.addEventListener('blur', park)
+window.addEventListener('pagehide', park)
+function resize() {
+  view.resize()
+}
+window.addEventListener('resize', resize)
+new ResizeObserver(resize).observe(document.getElementById('app')!)
+canvas.addEventListener('webglcontextlost', (e) => {
+  e.preventDefault()
+  park()
+  notify('画面恢复后可继续本局')
+})
+canvas.addEventListener('webglcontextrestored', resize)
+function frame(now: number) {
+  const elapsed = Math.max(0, (now - last) / 1000)
+  last = now
+  const g = active
+  if (g && stage === 'match') {
+    const s = g.state
+    accumulator += Math.min(elapsed, 0.16)
+    while (accumulator >= tick) {
+      const before = s.phase,
+        alive = s.actors[id].hp > 0
+      commands.set(id, s.phase === 'active' ? pad.read(s, id, tick) : idle())
+      g.advance(commands)
+      if ((before !== 'active' && s.phase === 'active') || (!alive && s.actors[id].hp > 0))
+        pad.sync(s.actors[id])
+      accumulator -= tick
+    }
+    for (const ev of g.drain()) {
+      hud?.onEvent(ev, s, id)
+      sound.event(ev, s, id)
+      view.event(ev, id)
+    }
+    sound.step(s, id)
+    hud?.update(s, id, elapsed, prefs, pad.showBoard, view.ratio, needsHelp, profile.optic)
+    if (s.phase === 'over') finish()
+  }
+  view.draw(g?.state ?? null, id, elapsed, look())
+  if (document.getElementById('loading')) {
+    document.getElementById('loading')!.remove()
+    performance.mark('windport-interactive')
+  }
+  requestAnimationFrame(frame)
+}
+backHome()
+requestAnimationFrame(frame)

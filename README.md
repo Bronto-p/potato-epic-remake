@@ -1,7 +1,19 @@
-# potato-epic-remake
+# 风港行动
 
-面向 B 站 Toy 的原创体素战术射击项目。与参考游戏及其开发者无隶属关系。
+原创中文体素战术射击游戏。港口、采场、雷达站和海岸靶场在浏览器中实时生成，角色、枪械、材质与效果均由本项目构建。项目代号为 potato-epic-remake，与参考作品作者无隶属关系。
 
-[实施计划](docs/PLAN.md) · [进度与验证](docs/PROGRESS.md)
+![港口大厅](docs/compare/arena-home-1280x720.png)
 
-[实测基线](docs/original-audit.md) · [验证与对照](docs/compare.md)
+## 开始
+
+使用 Node.js 22.13 或更新的兼容版本，依次执行 `npm ci`、`npm run dev`，打开终端显示的本机地址。生产版可用 `npm run build` 和 `npm run preview` 查看。执行 `npm run check` 验证类型、单元测试和生产构建。
+
+- 选中右侧模式按钮更换玩法。主界面可选地图和难度。训练手册可直接进靶场。
+- 用 WASD 移动，Shift 静步，空格跳跃，C 蹲起，跑动时下蹲可滑铲。Q / E 探头，R 换弹，数字键 1 / 2 / 3 切换武器，V 切换视角。
+- 鼠标左键射击，右键开镜。若浏览器无法锁定指针，可用方向键瞄准，K 开火，L 开镜。Esc 或 P 暂停，Tab 看战况。
+- 触屏用左摇杆移动，右侧滑动转向。开火时可以继续拖动瞄准。设置里可选触控方式、左侧开火、按钮大小、准星、音量、画质。
+- 军械库可选主副武器、倍镜和涂装。完成一局获得补给券，解锁外观不会改变武器伤害。
+
+## 记录
+
+[实施计划](docs/PLAN.md) · [进度](docs/PROGRESS.md) · [实测基线](docs/original-audit.md) · [验证与对照](docs/compare.md)

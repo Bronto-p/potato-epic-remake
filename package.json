@@ -1,0 +1,29 @@
+{
+  "name": "potato-epic-remake",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "build": "vite build",
+    "preview": "vite preview --host 127.0.0.1",
+    "check": "npm run typecheck && npm test && npm run build",
+    "format": "prettier --write src tests vite.config.ts"
+  },
+  "dependencies": {
+    "three": "0.188.0"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.8",
+    "@types/three": "0.188.0",
+    "prettier": "3.10.3",
+    "tsx": "4.23.18",
+    "typescript": "7.1.2",
+    "vite": "8.4.6"
+  }
+}
