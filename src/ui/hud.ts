@@ -1,4 +1,5 @@
 import { scopeMarkup } from './lens'
+import type { FlightSchool } from '../core/academy'
 import { salvageGoods, skills } from '../core/operations'
 import { bag, shop } from './career'
 import { type GameEvent, type State, modes, training, roundBased, cameraActor, trace } from '../core/arena'
@@ -43,6 +44,7 @@ export class Hud {
     p: Preferences,
     touch: boolean,
     private device: Device,
+    private school?: FlightSchool,
   ) {
     const interaction = s.salvage ? '搜' : s.bomb ? '交互' : s.tactics ? '技' : ''
     const hands = fingers(device, p)
@@ -67,6 +69,7 @@ export class Hud {
     for (const e of this.el.querySelectorAll<HTMLElement>('[id]')) this.refs[e.id] = e
     this.map = (this.refs.radar as HTMLCanvasElement).getContext('2d')!
     this.el.classList.toggle('practice', training(s.options.mode))
+    this.el.classList.toggle('teaching', Boolean(school))
     this.resize()
   }
   onEvent(e: GameEvent, s: State, id: number) {
@@ -307,7 +310,9 @@ export class Hud {
     const keys = this.device.keys
     const useKey = displayCode(keys.KeyF)
     let tip = ''
-    if (showHelp && s.phase === 'active' && s.elapsed < 8 && me.shots < 3) {
+    if (this.school && s.phase === 'active') {
+      tip = this.school.prompt(me, this.device, touch)
+    } else if (showHelp && s.phase === 'active' && s.elapsed < 8 && me.shots < 3) {
       tip = touch
         ? '左侧移动 · 右侧滑动瞄准 · 按住开火'
         : [keys.KeyW, keys.KeyA, keys.KeyS, keys.KeyD].map(displayCode).join('') +
@@ -402,7 +407,9 @@ export class Hud {
       this.lastHint = tip
     }
     if (showBoard) {
-      const key = s.actors.map((a) => [a.kills, a.deaths, a.dealt].join('.')).join(',')
+      const key = s.salvage
+        ? [s.salvage.kits[id], ...s.salvage.bag].join('.')
+        : s.actors.map((a) => [a.bot, a.kills, a.deaths, a.dealt].join('.')).join(',')
       if (key !== this.scores || !this.boardVisible)
         this.refs.table.innerHTML = s.salvage ? bag(s, id) : board(s, id)
       this.scores = key

@@ -1,4 +1,5 @@
-import type { State, Mode } from './arena'
+import { modes, type State, type Mode } from './arena'
+import { fields } from './maps'
 import type { Profile } from './profile'
 import { salvageGoods, valueOf } from './operations'
 import { clamp } from './math'
@@ -48,8 +49,49 @@ export const upgrades = [
 export function dayNumber(at = Date.now()) {
   return Math.floor((at + 8 * 3600000) / 86400000)
 }
+// Compact, nonidentifying summaries share the same 1024-byte cloud record.
+export type Sortie = [
+  mode: Mode,
+  map: number,
+  outcome: number,
+  online: number,
+  seconds: number,
+  kills: number,
+  deaths: number,
+  accuracy: number,
+  damage: number,
+  score: number,
+]
+export function sortie(s: State, id: number, score: number, online: boolean): Sortie {
+  const me = s.actors[id]
+  return [
+    s.options.mode,
+    s.options.map,
+    s.winner === -1 ? 2 : Number(s.winner === me.team),
+    Number(online),
+    Math.round(s.elapsed),
+    me.kills,
+    me.deaths,
+    me.shots ? Math.round((100 * me.hits) / me.shots) : -1,
+    me.dealt,
+    score,
+  ]
+}
+function isSortie(row: unknown): row is Sortie {
+  if (!Array.isArray(row) || row.length !== 10 || typeof row[0] !== 'string' || !Object.hasOwn(modes, row[0]))
+    return false
+  return (
+    row.slice(1).every((x, i) => Number.isSafeInteger(x) && x >= (i === 6 ? -1 : 0) && x <= 9999999) &&
+    row[1] < fields.length &&
+    row[2] <= 2 &&
+    row[3] <= 1 &&
+    row[7] <= 100
+  )
+}
 export function careerStart() {
   return {
+    trained: false,
+    recent: [] as Sortie[],
     day: dayNumber(),
     chapter: 0,
     exits: 0,
@@ -71,6 +113,8 @@ export function loadCareer(data: unknown) {
   const c = careerStart()
   if (!data || typeof data !== 'object') return c
   const v = data as Career
+  c.trained = v.trained === true
+  if (Array.isArray(v.recent)) c.recent = v.recent.filter(isSortie).slice(0, 3)
   for (const k of [
     'day',
     'exits',
@@ -153,6 +197,10 @@ export function settle(p: Profile, s: State, id: number, points: number, online 
     me = s.actors[id],
     win = s.winner === me.team
   rollover(c)
+  if (!s.forfeit || s.actors.some((a) => a.dealt > 0)) {
+    c.recent.unshift(sortie(s, id, points, online))
+    c.recent.length = Math.min(3, c.recent.length)
+  }
   c.daily[0]++
   c.daily[1] += me.kills
   if (s.options.daily && s.options.daily === c.day && win) {

@@ -5,6 +5,8 @@ import { guns, primary, secondaries, patterns, skins, optics } from '../core/gea
 import { modes, type Options, type Mode, type State } from '../core/arena'
 import { fields } from '../core/maps'
 import { type Preferences } from '../core/settings'
+import { timeLabel } from '../core/math'
+import { sortie, type Sortie } from '../core/career'
 
 export const btn = (action: string, txt: string, ico?: Icon, cls = '', hint = txt) =>
   `<button type="button" data-act="${action}" class="${cls}" aria-label="${hint}">${ico ? icon(ico) : ''}${txt ? '<span>' + txt + '</span>' : ''}</button>`
@@ -102,17 +104,19 @@ export function mapsScreen(o: Options) {
       .join('')}</div>`,
   )
 }
-export function guide(d: Device) {
+export function guide(d: Device, trained = false) {
   const k = (key: Binding) => displayCode(d.keys[key])
   return panel(
     '训练手册',
-    `<div class="brief"><h3>先在靶场练习</h3><p>跟随移动靶，击倒 12 个目标。近处用腰射，远处开镜。瞄准头部会造成更高伤害。</p>
+    `<div class="brief"><div class="flight-school"><div>${icon('range')}<h3>${trained ? '航校合格' : '航校基础训练'}</h3></div>
+    <p>边打边学移动、开镜、命中、装填和换枪。自由练习可直接挑战 12 个移动靶。</p>
+    <div class="room-buttons">${btn('academy', trained ? '重温引导' : '开始引导', 'guide', 'primary')}${btn('range', '进入靶场', 'range', 'secondary')}</div></div>
     <h3>键盘和鼠标</h3><dl>
     <dt>移动 / 静步</dt><dd>${k('KeyW')}${k('KeyA')}${k('KeyS')}${k('KeyD')} · ${k('ShiftLeft')}</dd><dt>跳跃 / 滑铲</dt><dd>${k('Space')} · 跑动时 ${k('KeyC')}</dd>
     <dt>开火 / 开镜</dt><dd>左键或 ${k('KeyK')} · 右键或 ${k('KeyL')}</dd><dt>换弹 / 切换武器</dt><dd>${k('KeyR')} · 1 / 2 / 3</dd>
     <dt>探头 / 转向</dt><dd>${k('KeyQ')} / ${k('KeyE')} · 方向键</dd><dt>计分板 / 暂停</dt><dd>${k('Tab')} · Esc</dd></dl>
     <h3>行动规则</h3><p>撤离需靠近箱子按住 ${k('KeyF')} 搜索，在绿色撤离圈内停留。${k('KeyH')} 使用急救包。按 ${k('KeyM')} 查看大地图，${k('Tab')} 查看背包。安全区阵亡会保留物资，警戒和高危区只保留保险格物资。</p><p>双点攻防在准备期点选采购。进攻方把干扰器带到 A 或 B 区，按住 ${k('KeyF')} 安装。防守方到装置旁按住 ${k('KeyF')} 解除。每四轮交换一次攻守，先赢五局获胜。</p><p>特遣对决按 ${k('KeyF')} 使用所选技能。淘汰杯连续赢下三局夺冠，超时平分由守方晋级。</p><h3>双指操作</h3><p>左侧摇杆移动。右侧滑动瞄准，按住开火键也能拖动准星。设置可增大按键，启用左手开火或辅助射击。</p>
-    ${btn('range', '进入靶场', 'range', 'primary')}</div>`,
+    </div>`,
   )
 }
 const tint = (v: number) => '#' + v.toString(16).padStart(6, '0')
@@ -206,10 +210,19 @@ export function settings(p: Preferences, back: string) {
     back,
   )
 }
+function reviewLine(row: Sortie) {
+  const [mode, map, outcome, online, elapsed, kills, deaths, accuracy, damage, score] = row
+  return `<details class="sortie"><summary>
+    <b class="outcome-${outcome}">${['失利', '胜利', '平局'][outcome]}</b>
+    <div>${modes[mode].title}<small>${fields[map].name} · ${online ? '联机' : '单人'} · ${timeLabel(elapsed)}</small></div>
+    <strong>${score} 分</strong>${icon('next')}</summary>
+    <div>击倒 ${kills}　阵亡 ${deaths}　命中率 ${accuracy < 0 ? '—' : accuracy + '%'}　伤害 ${damage}</div></details>`
+}
 export function records(p: Profile) {
   return panel(
     '作战记录',
-    `<div class="brief"><div class="record-buttons">${btn('board-1', '排行榜', 'award', 'primary')}${btn('platform', '存档', 'box', 'secondary')}</div><h3>赤狐小队 · Lv.${level(p)}</h3><p>距下一级还差 ${250 - (p.xp % 250)} 经验</p>
+    `<div class="brief"><div class="record-buttons">${btn('board-1', '排行榜', 'award', 'primary')}${btn('platform', '存档', 'box', 'secondary')}</div><h3>赤狐小队 · Lv.${level(p)}${p.career.trained ? '　·　航校合格' : ''}</h3><p>距下一级还差 ${250 - (p.xp % 250)} 经验</p>
+    ${p.career.recent.length ? '<h3>最近行动</h3>' + p.career.recent.map(reviewLine).join('') : ''}
     <dl><dt>行动次数</dt><dd>${p.matches}</dd><dt>胜利</dt><dd>${p.wins}</dd><dt>击倒</dt><dd>${p.kills}</dd><dt>最近命中率</dt><dd>${p.accuracy}%</dd><dt>最高作战分</dt><dd>${p.best}</dd><dt>补给券</dt><dd>${p.credits}</dd></dl></div>`,
   )
 }
@@ -244,10 +257,17 @@ export function result(
   const winner = s.winner
   const win = winner === s.actors[id].team
   const own = s.actors[id].team
+  const [, , , , time, kills, deaths, accuracy, damage] = sortie(s, id, points, online)
   const displayed = [s.scores[own], Math.max(...s.scores.filter((_, team) => team !== own))]
   return `<div class="ui overlay end"><article class="sheet">
     <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${s.forfeit ? '对手离场 · 判胜' : winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.forfeit ? '—' : s.salvage ? s.salvage.bag.length + ' 件' : s.options.mode === 'range' ? s.scores[0] + ' / ' + modes.range.target : displayed.map((n) => Math.floor(n)).join(' : ')}</strong></header>
-    <div class="content">${extra}${board(s, id)}<div class="earn"><span>作战分 <b>${points}</b></span><span>补给券 <b>+${credits}</b></span><span>经验 <b>+${xp}</b></span></div></div>
+    <div class="content"><div class="performance">
+    <div>击倒 / 阵亡<b>${kills} / ${deaths}</b></div><div>命中率<b>${accuracy < 0 ? '—' : accuracy + '%'}</b></div>
+    <div>伤害<b>${damage}</b></div><div>战斗用时<b>${timeLabel(time)}</b></div></div>
+    <div class="earn"><span>作战分 <b>${points}</b></span><span>补给券 <b>+${credits}</b></span><span>经验 <b>+${xp}</b></span></div>
+    ${extra}
+    ${s.options.mode === 'range' ? '' : `<details class="team-details"><summary>${icon('squad')} 全员战况 ${icon('next')}</summary>${board(s, id)}</details>`}
+    </div>
     <footer>${btn('home', '返回大厅', 'home')}${online ? btn('online', '联机大厅', 'squad', 'primary') : btn('restart', '再来一局', 'reload', 'primary')}</footer>
   </article></div>`
 }
