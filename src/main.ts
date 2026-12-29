@@ -1,3 +1,5 @@
+import { Toy, connectToy, message, safeInsets } from './platform/toy'
+import { leaderboard, rankRows, syncScreen } from './ui/platform'
 import { commandCenter, depot, abilityPicker, summary } from './ui/career'
 import { applyRating, settle, rollover, claimDaily, upgrade, sell, chapters } from './core/career'
 import { buy } from './core/operations'
@@ -8,7 +10,7 @@ import './ui/style.css'
 import { View } from './art/view'
 import { Arena, defaults, modes, tick, type Mode, type Options } from './core/arena'
 import { primary, secondaries } from './core/gear'
-import { restore, persist, award, unlock } from './core/profile'
+import { openProgress, award, unlock } from './core/profile'
 import { Input } from './ui/controls'
 import { Hud } from './ui/hud'
 import {
@@ -29,7 +31,8 @@ import { idle, type Controls } from './core/physics'
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
 const root = document.querySelector<HTMLElement>('#interface')!
 const toast = document.querySelector<HTMLElement>('#toast')!
-const profile = restore()
+const progress = openProgress()
+const profile = progress.profile
 const prefs = profile.prefs
 const sound = new Sound(prefs)
 const view = new View(canvas)
@@ -183,6 +186,79 @@ function openRoom(mode: 'find' | 'create' | 'join' | 'rank') {
   }
 }
 
+let sourceScreen = 'settings'
+const toy = new Toy({
+  profile: () => profile,
+  base: progress.base,
+  recordBase: progress.recordBase,
+  adopt(remote) {
+    if (active || socket || (stage === 'menu' && !document.getElementById('platform-panel'))) return false
+    progress.adopt(remote)
+    sound.set()
+    if (stage === 'home') backHome()
+    return true
+  },
+  viewport(state) {
+    const insets = safeInsets(state)
+    for (const [side, value] of Object.entries(insets))
+      document.documentElement.style.setProperty('--' + side, value + 'px')
+    const node = document.getElementById('app')!
+    const { width, height } = state.viewport
+    if (width > 0 && height > 0) {
+      node.style.width = 'min(100%, ' + width + 'px)'
+      node.style.height = 'min(100%, ' + height + 'px)'
+    }
+    resize()
+  },
+  changed() {
+    if (document.getElementById('platform-panel')) openPlatform()
+    if (toy.conflict && stage === 'home') notify('云端存档待选择 · 请打开设置')
+  },
+})
+function openPlatform() {
+  menu(syncScreen(profile, toy, !active, sourceScreen))
+}
+async function openBoard(board: number, refresh = false) {
+  menu(leaderboard(profile, toy, board))
+  if (!toy.leaderboard) return
+  const rows = document.getElementById('board-rows')!
+  try {
+    const result = await toy.query(board, refresh)
+    if (rows.isConnected) rows.innerHTML = rankRows(board, result)
+  } catch (e) {
+    if (rows.isConnected) rows.textContent = message(e)
+  }
+}
+async function postRecord(board: number) {
+  const trigger = root.querySelector<HTMLButtonElement>('[data-act^="uploadscore-"]')
+  if (!trigger || trigger.disabled) return
+  trigger.disabled = true
+  try {
+    await toy.submit(board)
+    if (trigger.isConnected) {
+      trigger.textContent = '已上榜'
+      notify('成绩已记录 · 榜单稍后刷新')
+    }
+  } catch (e) {
+    notify(message(e))
+    trigger.disabled = false
+  }
+}
+async function syncNow() {
+  if (!toy.storage) return
+  await toy.sync()
+  notify(toy.cloud)
+}
+async function layout(orientation: string) {
+  if (orientation !== 'landscape' && orientation !== 'portrait' && orientation !== 'auto') return
+  try {
+    const confirmed = await toy.request({ orientation, immersive: orientation !== 'auto' })
+    notify(confirmed ? '容器已更新' : '已请求切换，等待容器确认')
+  } catch (e) {
+    notify(message(e))
+  }
+}
+
 function notify(msg: string) {
   toast.textContent = msg
   toast.classList.add('live')
@@ -190,7 +266,8 @@ function notify(msg: string) {
   toastHandle = window.setTimeout(() => toast.classList.remove('live'), 2000)
 }
 function save() {
-  if (!persist(profile)) notify('此浏览器未允许存档，进度仅在本次保留')
+  if (!progress.save()) notify('浏览器不允许本地存档')
+  toy.changed()
 }
 function menu(markup: string) {
   stage = 'menu'
@@ -206,6 +283,7 @@ function backHome() {
   pad.suspend()
   view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
   root.innerHTML = home(profile, choice)
+  if (toy.conflict) notify('云端存档待选择 · 请打开设置')
 }
 function equipScreen() {
   const prevScroll = root.querySelector('.locker .content')?.scrollTop ?? 0
@@ -308,6 +386,32 @@ function action(raw: string) {
   const [act, arg] = raw.split('-'),
     n = Number(arg)
   switch (act) {
+    case 'platform':
+      sourceScreen = root.querySelector('.record-buttons') ? 'records' : 'settings'
+      openPlatform()
+      break
+    case 'sync':
+      void syncNow()
+      break
+    case 'keep':
+      if (toy.choose(false)) {
+        save()
+        void toy.flush()
+      }
+      break
+    case 'adopt':
+      if (!toy.choose(true)) notify('请先回到大厅')
+      break
+    case 'layout':
+      void layout(arg)
+      break
+    case 'board':
+    case 'refresh':
+      void openBoard(n, act === 'refresh')
+      break
+    case 'uploadscore':
+      void postRecord(n)
+      break
     case 'command':
       rollover(profile.career)
       menu(commandCenter(profile))
@@ -595,10 +699,17 @@ function park() {
 }
 document.addEventListener('visibilitychange', () => {
   sound.set()
-  if (document.hidden) park()
+  if (document.hidden) {
+    park()
+    void toy.flush()
+  }
 })
 window.addEventListener('blur', park)
-window.addEventListener('pagehide', park)
+window.addEventListener('pagehide', (ev) => {
+  park()
+  void toy.flush()
+  if (!ev.persisted) toy.dispose()
+})
 function resize() {
   view.resize()
 }
@@ -644,6 +755,7 @@ function frame(now: number) {
   requestAnimationFrame(frame)
 }
 backHome()
+connectToy(toy)
 const seat = savedSeat()
 if (seat && endpoint()) connect(seat)
 requestAnimationFrame(frame)

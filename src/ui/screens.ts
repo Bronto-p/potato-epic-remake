@@ -182,6 +182,7 @@ export function settings(p: Preferences, back: string) {
   return panel(
     '设置',
     `<div class="settings">
+    <div class="setting"><span>平台与存档</span>${btn('platform', '查看', 'box', 'toggle')}</div>
     ${toggle('quality', '画质', { low: '省电', auto: '自适应', high: '精细' }[p.quality])}
     ${toggle('input', '操作方式', { keys: '键鼠', auto: '自动识别', touch: '触屏' }[p.input])}
     ${slider('sensitivity', '瞄准灵敏度', 0.3, 2.5, 0.1)}
@@ -206,7 +207,7 @@ export function settings(p: Preferences, back: string) {
 export function records(p: Profile) {
   return panel(
     '作战记录',
-    `<div class="brief"><h3>赤狐小队 · Lv.${level(p)}</h3><p>距下一级还差 ${250 - (p.xp % 250)} 经验</p>
+    `<div class="brief"><div class="record-buttons">${btn('board-1', '排行榜', 'award', 'primary')}${btn('platform', '存档', 'box', 'secondary')}</div><h3>赤狐小队 · Lv.${level(p)}</h3><p>距下一级还差 ${250 - (p.xp % 250)} 经验</p>
     <dl><dt>行动次数</dt><dd>${p.matches}</dd><dt>胜利</dt><dd>${p.wins}</dd><dt>击倒</dt><dd>${p.kills}</dd><dt>最近命中率</dt><dd>${p.accuracy}%</dd><dt>最高作战分</dt><dd>${p.best}</dd><dt>补给券</dt><dd>${p.credits}</dd></dl></div>`,
   )
 }

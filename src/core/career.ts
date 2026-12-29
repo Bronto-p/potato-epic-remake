@@ -62,6 +62,8 @@ export function careerStart() {
     elo: 1000,
     ranked: 0,
     dailyBest: 0,
+    haulBest: 0,
+    rangeBest: 0,
   }
 }
 export type Career = ReturnType<typeof careerStart>
@@ -69,7 +71,17 @@ export function loadCareer(data: unknown) {
   const c = careerStart()
   if (!data || typeof data !== 'object') return c
   const v = data as Career
-  for (const k of ['day', 'exits', 'cups', 'claims', 'elo', 'ranked', 'dailyBest'] as const) {
+  for (const k of [
+    'day',
+    'exits',
+    'cups',
+    'claims',
+    'elo',
+    'ranked',
+    'dailyBest',
+    'haulBest',
+    'rangeBest',
+  ] as const) {
     if (Number.isSafeInteger(v[k]) && v[k] >= 0) c[k] = v[k]
   }
   for (const k of ['chapter', 'skill'] as const)
@@ -148,7 +160,12 @@ export function settle(p: Profile, s: State, id: number, points: number, online 
     c.dailyBest = Math.max(c.dailyBest, points)
   }
   if (win && s.options.chapter === c.chapter && chapters[c.chapter]?.mode === s.options.mode) c.chapter++
-  if (win && s.salvage) c.exits++
+  if (win && s.salvage) {
+    c.exits++
+    c.haulBest = Math.max(c.haulBest, valueOf(secured(s)))
+  }
+  if (win && s.options.mode === 'range')
+    c.rangeBest = Math.max(c.rangeBest, Math.max(1, 120000 - Math.round(s.elapsed * 1000)))
   if (win && s.cup) c.cups++
   for (const i of secured(s)) c.stash[i]++
   let delta = 0

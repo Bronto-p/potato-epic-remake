@@ -107,20 +107,56 @@ export function unpack(raw: string | null): Profile | null {
     return null
   }
 }
-export function restore() {
+// Keep the last acknowledged cloud revision inside this tab's local record.
+// The SDK codec receives only Profile, never the local synchronization metadata.
+export function openProgress(getStorage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
+  let last: string | null = null
+  let base: number | undefined
+  let profile = initial()
   try {
-    return unpack(localStorage.getItem(storageKey)) ?? initial()
+    last = getStorage().getItem(storageKey)
+    const restored = unpack(last)
+    if (last && restored) {
+      profile = restored
+      const stamp = JSON.parse(last).syncBase
+      if (Number.isSafeInteger(stamp) && stamp >= 0) base = stamp
+    }
   } catch {
-    return initial()
+    /* Keep an in-memory profile when storage is disabled. */
   }
-}
-export function persist(p: Profile) {
-  p.saved = Math.max(Date.now(), p.saved + 1)
-  try {
-    localStorage.setItem(storageKey, JSON.stringify(p))
-    return true
-  } catch {
-    return false
+  function write() {
+    try {
+      const serialized = JSON.stringify({ ...profile, syncBase: base })
+      getStorage().setItem(storageKey, serialized)
+      last = serialized
+      return true
+    } catch {
+      return false
+    }
+  }
+  return {
+    profile,
+    base: () => base,
+    recordBase(value: number) {
+      base = value
+      try {
+        // An acknowledgement can arrive after another tab stored a divergent save.
+        if (last && getStorage().getItem(storageKey) === last) write()
+      } catch {
+        /* The SDK acknowledgement still applies to this session. */
+      }
+    },
+    save() {
+      profile.saved = Math.max(Date.now(), profile.saved + 1)
+      return write()
+    },
+    adopt(remote: Profile) {
+      // Preserve the object references held by the renderer, controls and audio.
+      const prefs = Object.assign(profile.prefs, remote.prefs)
+      Object.assign(profile, remote, { prefs })
+      base = remote.saved
+      write()
+    },
   }
 }
 export function award(p: Profile, s: State, id: number) {

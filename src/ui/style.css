@@ -2285,3 +2285,68 @@ dd {
     min-height: 51px;
   }
 }
+.record-buttons {
+  display: flex;
+  gap: 0.55rem;
+  margin: 0 0 1.18rem;
+  flex-wrap: wrap;
+}
+.board-picker {
+  display: flex;
+  gap: 0.41rem;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.board-picker button {
+  border-bottom: 2px solid transparent;
+  background: #263e50;
+  padding: 0.67rem 0.83rem;
+}
+.board-picker .picked {
+  color: #ffda7e;
+  border-color: var(--gold);
+  background: #3a5360;
+}
+.rank-list > div {
+  display: grid;
+  grid-template-columns: 3rem auto auto;
+  gap: 0.75rem;
+  padding: 0.82rem;
+  background: #142634;
+}
+.rank-list > div:nth-child(2n) {
+  background: #213745;
+}
+.rank-list > div strong {
+  text-align: right;
+  color: var(--aqua);
+}
+.rank-list > div b {
+  color: var(--gold);
+}
+.rank-list > div span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#platform-panel b {
+  font-size: 0.9rem;
+  white-space: nowrap;
+  color: var(--aqua);
+}
+#platform-panel .room-buttons {
+  flex-wrap: wrap;
+}
+#platform-panel .room-buttons button {
+  flex: auto;
+}
+@media (max-width: 520px) {
+  .board-picker button {
+    padding: 0.46em 0.58em;
+    flex: auto;
+    font-size: 0.87rem;
+  }
+  .board-picker {
+    gap: 4px;
+  }
+}
