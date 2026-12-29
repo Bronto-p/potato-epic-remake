@@ -408,12 +408,11 @@ for (const deferred of [false, true]) {
       const progress = openProgress(() => shared)
       const tab = new Toy({
         base: progress.base,
+        current: progress.current,
+        exclusive: progress.exclusive,
         recordBase: progress.recordBase,
         profile: () => progress.profile,
-        adopt: (p) => {
-          progress.adopt(p)
-          return true
-        },
+        adopt: progress.adopt,
         viewport: () => {},
         changed: () => {},
       })
@@ -422,36 +421,43 @@ for (const deferred of [false, true]) {
     }
     const a = await openTab()
     const b = await openTab()
-    const saveB = () => {
-      b.progress.profile.matches = 11
-      b.progress.save()
+    const saveB = async () => {
+      await b.progress.edit((p) => {
+        p.matches++
+      })
+      assert.equal(b.progress.profile.matches, 61)
       b.tab.changed()
     }
     const upload = api.setCloudStorage
     api.setCloudStorage = async (data) => {
       await upload(data)
-      if (deferred) saveB()
+      if (deferred) await saveB()
     }
-    a.progress.profile.matches = 60
-    a.progress.save()
+    await a.progress.edit((p) => {
+      p.matches = 60
+    })
+    const aRevision = a.progress.profile.saved
     a.tab.changed()
     await a.tab.flush()
     assert.equal(a.tab.writes, 1)
-    if (!deferred) saveB()
+    if (!deferred) await saveB()
+    assert.equal(b.progress.base(), deferred ? 10 : aRevision)
     await b.tab.flush()
-    assert.equal(b.tab.conflict?.matches, 60)
-    assert.equal(b.tab.writes, 0)
+    // If the edit predates the ACK it still requires a choice. Otherwise
+    // both the 60th match and its cloud revision were available to page B.
+    assert.equal(b.tab.conflict?.matches, deferred ? 60 : undefined)
+    assert.equal(b.tab.writes, deferred ? 0 : 1)
     const reload = await openTab()
-    assert.equal(reload.progress.profile.matches, 11)
-    assert.equal(reload.progress.base(), 10)
-    assert.equal(reload.tab.conflict?.matches, 60)
+    assert.equal(reload.progress.profile.matches, 61)
+    assert.equal(reload.progress.base(), deferred ? 10 : b.progress.profile.saved)
+    assert.equal(reload.tab.conflict?.matches, deferred ? 60 : undefined)
     assert.equal(reload.tab.writes, 0)
-    assert.equal(JSON.parse(cloud[cloudKey]).matches, 60)
+    assert.equal(JSON.parse(cloud[cloudKey]).matches, deferred ? 60 : 61)
     assert.ok(!('syncBase' in JSON.parse(cloud[cloudKey])))
     for (const session of [a, b, reload]) session.tab.dispose()
   })
 }
-test('a save without browser storage stays usable and preserves preference references', () => {
+test('a save without browser storage stays usable and preserves preference references', async () => {
   const progress = openProgress(() => {
     throw Error('denied')
   })
@@ -464,7 +470,13 @@ test('a save without browser storage stays usable and preserves preference refer
   assert.equal(progress.profile.prefs, before)
   assert.equal(before.fov, 84)
   assert.equal(progress.base(), 245)
-  assert.equal(progress.save(), false)
+  assert.equal(
+    await progress.edit((s) => {
+      s.matches++
+    }),
+    'memory',
+  )
+  assert.equal(progress.profile.matches, 1)
 })
 
 test('only the creator phone mock receives desktop preview chrome compensation', () => {
@@ -474,4 +486,139 @@ test('only the creator phone mock receives desktop preview chrome compensation',
   assert.equal(isPhoneMock('/toy/preview-other/index.html', '?mobile=1'), false)
   assert.equal(isPhoneMock('/toy/production/index.html', '?mobile=1'), false)
   assert.equal(isPhoneMock('/', '?mobile=1'), false)
+})
+
+test('a cloud ACK cannot be attached to another tab’s newer local history after a storage event', async () => {
+  const { api, cloud } = harness()
+  let raw = JSON.stringify({ ...initial(), saved: 2, matches: 1, syncBase: 2 })
+  const getStorage = () => ({
+    getItem: () => raw,
+    setItem: (_key: string, value: string) => {
+      raw = value
+    },
+  })
+  cloud[cloudKey] = encode({ ...initial(), saved: 2, matches: 1 })
+  const a = openProgress(getStorage),
+    b = openProgress(getStorage)
+  const t = new Toy({
+    base: a.base,
+    current: a.current,
+    generation: a.generation,
+    exclusive: a.exclusive,
+    recordBase: a.recordBase,
+    profile: () => a.profile,
+    adopt: a.adopt,
+    viewport: () => {},
+    changed: () => {},
+  })
+  await t.attach(api)
+  await a.edit((p) => {
+    p.matches++
+  })
+  const upload = api.setCloudStorage
+  api.setCloudStorage = async (payload) => {
+    await upload(payload)
+    await b.edit((p) => {
+      p.matches++
+    })
+    assert.equal(a.refresh(), true)
+  }
+  t.changed()
+  await t.flush()
+  assert.match(t.cloud, /其他页面/)
+  assert.equal(t.writes, 1)
+  assert.equal(JSON.parse(cloud[cloudKey]).matches, 2)
+  assert.equal(a.profile.matches, 3)
+  assert.equal(a.base(), 2)
+  assert.equal(openProgress(getStorage).base(), 2)
+  await t.sync()
+  assert.equal(t.conflict?.matches, 2)
+  assert.equal(t.writes, 1)
+  t.dispose()
+})
+
+test('a corrupt local record is backed up before a valid cloud restore', async () => {
+  const { api, cloud } = harness()
+  const { storageKey } = await import('../src/core/profile')
+  const items = new Map([[storageKey, '{broken']])
+  const get = () => ({
+    getItem: (k: string) => items.get(k) ?? null,
+    setItem: (k: string, v: string) => {
+      items.set(k, v)
+    },
+  })
+  cloud[cloudKey] = encode({ ...initial(), saved: 439, matches: 27 })
+  const a = openProgress(get)
+  const toy = new Toy({
+    base: a.base,
+    current: a.current,
+    generation: a.generation,
+    exclusive: a.exclusive,
+    recordBase: a.recordBase,
+    profile: () => a.profile,
+    adopt: a.adopt,
+    viewport: () => {},
+    changed: () => {},
+  })
+  await toy.attach(api)
+  assert.equal(items.get(storageKey + '_backup'), '{broken')
+  assert.equal(openProgress(get).profile.matches, 27)
+  assert.equal(toy.writes, 0)
+  toy.dispose()
+})
+test('a stale page can automatically resume autosave after a local refresh', async () => {
+  const { api, cloud } = harness()
+  let raw = JSON.stringify({ ...initial(), saved: 10, matches: 9, syncBase: 10 })
+  cloud[cloudKey] = encode({ ...initial(), saved: 10, matches: 9 })
+  const get = () => ({
+    getItem: () => raw,
+    setItem: (_k: string, v: string) => {
+      raw = v
+    },
+  })
+  const a = openProgress(get),
+    b = openProgress(get)
+  let panel = true,
+    stage = 'menu'
+  const toy = new Toy({
+    base: a.base,
+    current: a.current,
+    generation: a.generation,
+    exclusive: a.exclusive,
+    recordBase: a.recordBase,
+    profile: () => a.profile,
+    adopt: a.adopt,
+    viewport: () => {},
+    changed: () => {
+      if (panel) stage = 'menu'
+    },
+  })
+  await toy.attach(api)
+  await a.edit((p) => {
+    p.matches++
+  })
+  toy.changed()
+  await b.edit((p) => {
+    p.matches++
+  })
+  await toy.flush()
+  assert.equal(toy.writes, 0)
+  assert.match(toy.cloud, /其他页面/)
+  stage = 'home'
+  a.refresh()
+  // Even if scheduled while unwinding Escape, a synchronously reopened
+  // sync panel must not reset the lobby to its previous menu state.
+  const resume = toy.resume()
+  panel = false
+  await resume
+  assert.equal(stage, 'home')
+  assert.equal(JSON.parse(cloud[cloudKey]).matches, 11)
+  await a.edit((p) => {
+    p.matches++
+  })
+  toy.changed()
+  await toy.flush()
+  assert.equal(JSON.parse(cloud[cloudKey]).matches, 12)
+  assert.equal(toy.writes, 2)
+  toy.dispose()
 })

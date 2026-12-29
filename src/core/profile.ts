@@ -1,3 +1,4 @@
+import { withSaveLock, type Exclusive } from './storage'
 import { careerStart, loadCareer, type Career } from './career'
 import { defaultLook, type Preferences } from './settings'
 import { guns, patterns, primary, secondaries, skins } from './gear'
@@ -107,27 +108,69 @@ export function unpack(raw: string | null): Profile | null {
     return null
   }
 }
-// Keep the last acknowledged cloud revision inside this tab's local record.
-// The SDK codec receives only Profile, never the local synchronization metadata.
-export function openProgress(getStorage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage) {
+export function openProgress(
+  getStorage: () => Pick<Storage, 'getItem' | 'setItem'> = () => localStorage,
+  exclusive: Exclusive = withSaveLock,
+) {
   let last: string | null = null
   let base: number | undefined
-  let profile = initial()
-  try {
-    last = getStorage().getItem(storageKey)
-    const restored = unpack(last)
-    if (last && restored) {
-      profile = restored
-      const stamp = JSON.parse(last).syncBase
-      if (Number.isSafeInteger(stamp) && stamp >= 0) base = stamp
-    }
-  } catch {
-    /* Keep an in-memory profile when storage is disabled. */
+  let generation = 0
+  let damaged = false
+  const profile = initial()
+  function install(value: Profile, stamp?: number) {
+    // Controls, the renderer and the mixer hold the original references.
+    const prefs = Object.assign(profile.prefs, value.prefs)
+    Object.assign(profile, value, { prefs })
+    base = stamp
   }
-  function write() {
+  function refresh() {
     try {
-      const serialized = JSON.stringify({ ...profile, syncBase: base })
-      getStorage().setItem(storageKey, serialized)
+      const raw = getStorage().getItem(storageKey)
+      if (raw === last) return false
+      last = raw
+      generation++
+      damaged = false
+      // A cleared storage area can be rebuilt on the next deliberate edit.
+      if (!raw) return false
+      const value = unpack(raw)
+      if (!value) {
+        damaged = true
+        return false
+      }
+      const stamp = JSON.parse(raw).syncBase
+      install(value, Number.isSafeInteger(stamp) && stamp >= 0 ? stamp : undefined)
+      return true
+    } catch {
+      return false
+    }
+  }
+  refresh()
+  function current() {
+    try {
+      return getStorage().getItem(storageKey) === last
+    } catch {
+      // Local storage can be disabled while the SDK still works.
+      return true
+    }
+  }
+  function write(value: Profile) {
+    try {
+      if (!current()) return false
+      const storage = getStorage()
+      if (damaged && last) {
+        // Keep the original bytes before restoring from the cloud or starting
+        // a fresh save. An existing backup must not be silently replaced.
+        const key = storageKey + '_backup'
+        const first = storage.getItem(key)
+        const backup = first === null || first === last ? key : key + '_' + Date.now()
+        const old = storage.getItem(backup)
+        if (old !== null && old !== last) return false
+        if (old === null) storage.setItem(backup, last)
+        if (storage.getItem(backup) !== last || !current()) return false
+      }
+      const serialized = JSON.stringify({ ...value, syncBase: base })
+      storage.setItem(storageKey, serialized)
+      damaged = false
       last = serialized
       return true
     } catch {
@@ -136,26 +179,36 @@ export function openProgress(getStorage: () => Pick<Storage, 'getItem' | 'setIte
   }
   return {
     profile,
+    current,
+    refresh,
+    exclusive,
     base: () => base,
+    generation: () => generation,
     recordBase(value: number) {
+      if (!current()) return
       base = value
-      try {
-        // An acknowledgement can arrive after another tab stored a divergent save.
-        if (last && getStorage().getItem(storageKey) === last) write()
-      } catch {
-        /* The SDK acknowledgement still applies to this session. */
-      }
+      const snapshot = last
+      if (!snapshot || damaged) return
+      // A late SDK response can update the base of the exact local snapshot
+      // only. Never persist unrelated in-flight input, e.g. a live volume slider.
+      void exclusive(() => {
+        if (snapshot === last && base === value && current()) write(JSON.parse(snapshot))
+      })
     },
-    save() {
-      profile.saved = Math.max(Date.now(), profile.saved + 1)
-      return write()
+    edit(apply: (p: Profile) => boolean | void) {
+      return exclusive(() => {
+        refresh()
+        if (apply(profile) === false) return 'skipped' as const
+        profile.saved = Math.max(Date.now(), profile.saved + 1)
+        return write(profile) ? ('saved' as const) : ('memory' as const)
+      })
     },
     adopt(remote: Profile) {
-      // Preserve the object references held by the renderer, controls and audio.
-      const prefs = Object.assign(profile.prefs, remote.prefs)
-      Object.assign(profile, remote, { prefs })
-      base = remote.saved
-      write()
+      if (!current()) return false
+      install(remote, remote.saved)
+      generation++
+      write(profile)
+      return true
     },
   }
 }

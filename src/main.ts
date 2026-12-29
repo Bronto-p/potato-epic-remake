@@ -3,7 +3,8 @@ import {
   bindings,
   defaultKeys,
   getDevice,
-  storeDevice,
+  adjustDevice,
+  type Device,
   scopeDefaults,
   type Binding,
 } from './core/bindings'
@@ -22,7 +23,7 @@ import './ui/harbor.css'
 import { View } from './art/view'
 import { Arena, defaults, modes, tick, type Mode, type Options } from './core/arena'
 import { primary, secondaries } from './core/gear'
-import { openProgress, award, unlock } from './core/profile'
+import { openProgress, award, unlock, storageKey, type Profile } from './core/profile'
 import { Input } from './ui/controls'
 import { Hud } from './ui/hud'
 import {
@@ -64,7 +65,7 @@ const pad = new Input(
   () => togglePause(),
   () => {
     prefs.third = !prefs.third
-    save()
+    savePreference('third')
   },
 )
 let stage: 'home' | 'menu' | 'match' | 'pause' | 'result' = 'home'
@@ -213,10 +214,13 @@ let sourceScreen = 'settings'
 const toy = new Toy({
   profile: () => profile,
   base: progress.base,
+  current: progress.current,
+  generation: progress.generation,
+  exclusive: progress.exclusive,
   recordBase: progress.recordBase,
   adopt(remote) {
     if (active || socket || (stage === 'menu' && !document.getElementById('platform-panel'))) return false
-    progress.adopt(remote)
+    if (!progress.adopt(remote)) return false
     sound.set()
     if (stage === 'home') backHome()
     return true
@@ -237,6 +241,7 @@ const toy = new Toy({
   changed() {
     if (document.getElementById('platform-panel')) openPlatform()
     if (toy.conflict && stage === 'home') notify('云端存档待选择 · 请打开设置')
+    if (stage === 'home') void toy.resume()
   },
 })
 function openPlatform() {
@@ -289,9 +294,21 @@ function notify(msg: string) {
   clearTimeout(toastHandle)
   toastHandle = window.setTimeout(() => toast.classList.remove('live'), 2000)
 }
-function save() {
-  if (!progress.save()) notify('浏览器不允许本地存档')
-  toy.changed()
+async function save(change: (p: Profile) => boolean | void) {
+  const state = await progress.edit(change)
+  if (state === 'skipped') return
+  if (state === 'memory') notify('本次进度暂存于当前页面')
+  if (progress.current()) toy.changed()
+}
+function savePreference<K extends keyof Profile['prefs']>(key: K) {
+  const value = prefs[key]
+  void save((p) => {
+    p.prefs[key] = value
+  })
+}
+function menuEdit(change: () => boolean | void) {
+  const screen = root.firstElementChild
+  void save(() => (screen === root.firstElementChild ? change() : false))
 }
 function menu(markup: string) {
   stage = 'menu'
@@ -304,11 +321,13 @@ function backHome() {
   hud = null
   id = 0
   stage = 'home'
+  progress.refresh()
   sound.menu(true)
   pad.suspend()
   view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
   root.innerHTML = home(profile, choice)
   view.frameLobby()
+  void toy.resume()
   if (toy.conflict) notify('云端存档待选择 · 请打开设置')
 }
 function equipScreen() {
@@ -336,10 +355,12 @@ function start(opts: Options = choice) {
   id = 0
   school = o.mode === 'range' && o.guided ? new FlightSchool(g.state.actors[0]) : undefined
   needsHelp = !profile.intro || o.mode === 'range'
-  profile.intro = true
+  if (!profile.intro)
+    void save((p) => {
+      p.intro = true
+    })
   view.enter(g.state)
   play(true)
-  save()
 }
 function play(reset = false) {
   if (!active) return
@@ -369,34 +390,50 @@ function finish() {
   const s = active.state
   stage = 'result'
   pad.suspend()
-  const reward =
-    s.forfeit && !s.actors.some((a) => a.dealt > 0) ? { points: 0, credits: 0, xp: 0 } : award(profile, s, id)
   const online = active instanceof RemoteMatch
+  const player = id
   let extra = summary(s)
   if (school)
     extra += school.complete
       ? '<p>航校合格 · 五项实操全部完成</p>'
       : '<p>航校实操　' + school.count + ' / 5</p>'
-  if (reward.points > 0 || !s.forfeit) {
-    const gain = settle(profile, s, id, reward.points, online)
-    if (s.options.ranked)
-      extra += '<p>竞技分 ' + profile.career.elo + '（' + (gain.delta >= 0 ? '+' : '') + gain.delta + '）</p>'
-  }
   sound.menu(true)
   if (online) terminate()
-  root.innerHTML = result(s, id, reward.points, reward.credits, reward.xp, online, extra)
-  save()
+  root.replaceChildren()
+  void save((p) => {
+    const reward =
+      s.forfeit && !s.actors.some((a) => a.dealt > 0) ? { points: 0, credits: 0, xp: 0 } : award(p, s, player)
+    if (reward.points > 0 || !s.forfeit) {
+      const gain = settle(p, s, player, reward.points, online)
+      if (s.options.ranked)
+        extra += '<p>竞技分 ' + p.career.elo + '（' + (gain.delta >= 0 ? '+' : '') + gain.delta + '）</p>'
+    }
+    root.innerHTML = result(s, player, reward.points, reward.credits, reward.xp, online, extra)
+  })
 }
+let shownPrefs = { ...prefs }
 function settingsMenu() {
-  menu(settings({ ...prefs, input: device.input }, active ? 'paused' : 'home'))
+  shownPrefs = { ...prefs, input: device.input }
+  menu(settings(shownPrefs, active ? 'paused' : 'home'))
 }
 function changeSetting(key: string) {
-  if (key === 'input')
+  // Actions refer to the visible setting. A different tab may have changed
+  // the stored value since the controls were painted.
+  const next: Partial<Profile['prefs']> = {}
+  const top = root.querySelector('.content')?.scrollTop ?? 0
+  const repaint = () => {
+    settingsMenu()
+    root.querySelector('.content')!.scrollTop = top
+  }
+  if (key === 'input') {
     device.input = device.input === 'auto' ? 'touch' : device.input === 'touch' ? 'keys' : 'auto'
-  else if (key === 'quality')
-    prefs.quality = prefs.quality === 'auto' ? 'high' : prefs.quality === 'high' ? 'low' : 'auto'
-  else if (key === 'reticle') prefs.reticle = (prefs.reticle + 1) % 4
-  else if (
+    saveDeviceField('input')
+    return repaint()
+  } else if (key === 'quality') {
+    next.quality = shownPrefs.quality === 'auto' ? 'high' : shownPrefs.quality === 'high' ? 'low' : 'auto'
+  } else if (key === 'reticle') {
+    next.reticle = (shownPrefs.reticle + 1) % 4
+  } else if (
     key === 'muted' ||
     key === 'music' ||
     key === 'shake' ||
@@ -405,17 +442,25 @@ function changeSetting(key: string) {
     key === 'assist' ||
     key === 'autoFire' ||
     key === 'invert'
-  )
-    prefs[key] = !prefs[key]
-  sound.set()
-  if (key === 'input') writeDevice()
-  else save()
-  const top = root.querySelector('.content')?.scrollTop ?? 0
-  settingsMenu()
-  root.querySelector('.content')!.scrollTop = top
+  ) {
+    next[key] = !shownPrefs[key]
+  } else return
+  menuEdit(() => {
+    Object.assign(prefs, next)
+    sound.set()
+    repaint()
+  })
 }
-function writeDevice() {
-  if (!storeDevice(device)) notify('当前设备无法保存校准参数')
+function writeDevice(edit: (d: Device) => void) {
+  void adjustDevice(edit, device).then((saved) => {
+    if (!saved) notify('当前设备无法保存校准参数')
+  })
+}
+function saveDeviceField<K extends 'input' | 'turn' | 'gamepad' | 'deadzone'>(key: K) {
+  const value = device[key]
+  writeDevice((d) => {
+    d[key] = value
+  })
 }
 function inputSettings(tab: number, scroll = 0) {
   menu(calibrate(device, prefs, tab, pad.controllerStatus, waiting))
@@ -437,29 +482,47 @@ function action(raw: string) {
       break
     case 'resetkeys':
       device.keys = defaultKeys()
-      writeDevice()
+      writeDevice((d) => {
+        d.keys = defaultKeys()
+      })
       inputSettings(1)
       break
     case 'resetzoom':
       device.zoom = [...scopeDefaults]
-      writeDevice()
+      writeDevice((d) => {
+        d.zoom = [...scopeDefaults]
+      })
       inputSettings(2)
       break
     case 'gamepad':
       device.gamepad = !device.gamepad
-      writeDevice()
+      saveDeviceField('gamepad')
       inputSettings(3)
       break
     case 'fingers':
       if (![2, 3, 4].includes(n)) break
       device.hands = n
-      if (!pad.touch) device.input = 'touch'
-      writeDevice()
+      if (!pad.touch) {
+        device.input = 'touch'
+        writeDevice((d) => {
+          d.hands = n
+          d.input = 'touch'
+        })
+      } else
+        writeDevice((d) => {
+          d.hands = n
+        })
       inputSettings(0)
       break
     case 'editpad':
       menu(editorMarkup(prefs, device))
-      editor = editLayout(root.firstElementChild as HTMLElement, device, writeDevice)
+      editor = editLayout(root.firstElementChild as HTMLElement, device, (layout, key) => {
+        const points = device.layouts[layout]
+        writeDevice((d) => {
+          if (key) d.layouts[layout][key] = points[key]
+          else d.layouts[layout] = points
+        })
+      })
       break
     case 'resetpad':
       editor?.reset()
@@ -467,7 +530,7 @@ function action(raw: string) {
     case 'controlpad':
       if (!pad.touch) {
         device.input = 'touch'
-        writeDevice()
+        saveDeviceField('input')
       }
       inputSettings(0)
       break
@@ -479,13 +542,26 @@ function action(raw: string) {
       void syncNow()
       break
     case 'keep':
-      if (toy.choose(false)) {
-        save()
-        void toy.flush()
-      }
-      break
     case 'adopt':
-      if (!toy.choose(true)) notify('请先回到大厅')
+      {
+        const screen = root.firstElementChild
+        const expected = toy.conflict
+        const revision = profile.saved
+        void save(() => {
+          if (screen !== root.firstElementChild || expected !== toy.conflict) return false
+          if (profile.saved !== revision) {
+            openPlatform()
+            notify('本机进度已更新，请重新选择')
+            return false
+          }
+          if (!toy.choose(act === 'adopt')) {
+            notify('请先回到大厅')
+            return false
+          }
+          // Adopting writes the exact cloud revision. Only "keep" creates a new one.
+          return act === 'keep'
+        })
+      }
       break
     case 'layout':
       void layout(arg)
@@ -523,36 +599,52 @@ function action(raw: string) {
       menu(depot(profile))
       break
     case 'upgrade':
-      if (!upgrade(profile, n)) notify('补给券不足')
-      else {
-        save()
-        menu(depot(profile))
-        notify('工坊升级完成')
+      {
+        const level = profile.career.upgrades[n]
+        menuEdit(() => {
+          if (profile.career.upgrades[n] !== level) {
+            menu(depot(profile))
+            notify('装备等级已变化，请确认新价格')
+            return false
+          }
+          const done = upgrade(profile, n)
+          menu(depot(profile))
+          notify(done ? '工坊升级完成' : '补给券不足')
+          return done
+        })
       }
       break
     case 'sell': {
-      const total = sell(profile, n)
-      if (total) {
-        save()
+      const count = profile.career.stash[n]
+      menuEdit(() => {
+        if (profile.career.stash[n] !== count) {
+          menu(depot(profile))
+          notify('库存已变化，请重新确认')
+          return false
+        }
+        const total = sell(profile, n)
         menu(depot(profile))
-        notify('售出物资 · +' + total + ' 券')
-      }
+        if (total) notify('售出物资 · +' + total + ' 券')
+        return !!total
+      })
       break
     }
     case 'claim':
-      if (claimDaily(profile, n)) {
-        save()
+      menuEdit(() => {
+        const done = claimDaily(profile, n)
         menu(commandCenter(profile))
-        notify('奖励已入账')
-      }
+        notify(done ? '奖励已入账' : '委托状态已更新')
+        return done
+      })
       break
     case 'abilities':
       menu(abilityPicker(profile, device))
       break
     case 'skill':
-      profile.career.skill = n
-      save()
-      menu(abilityPicker(profile, device))
+      menuEdit(() => {
+        profile.career.skill = n
+        menu(abilityPicker(profile, device))
+      })
       break
     case 'special':
       choice.mode = 'skills'
@@ -609,9 +701,10 @@ function action(raw: string) {
         active.state.options.ranked &&
         active.state.phase !== 'over'
       ) {
-        const change = applyRating(profile.career, false)
-        save()
-        notify('主动退出排位 · 竞技分 ' + change)
+        void save((p) => {
+          const change = applyRating(p.career, false)
+          notify('主动退出排位 · 竞技分 ' + change)
+        })
       }
       backHome()
       break
@@ -678,27 +771,29 @@ function action(raw: string) {
       equipScreen()
       break
     case 'gun':
-      if (primary.includes(n)) profile.weapon = n
-      else if (secondaries.includes(n)) profile.sidearm = n
-      save()
-      equipScreen()
+      menuEdit(() => {
+        if (primary.includes(n)) profile.weapon = n
+        else if (secondaries.includes(n)) profile.sidearm = n
+        equipScreen()
+      })
       break
     case 'optic':
-      profile.optic = n
-      save()
-      equipScreen()
+      menuEdit(() => {
+        profile.optic = n
+        equipScreen()
+      })
       break
     case 'sample':
       sample = n
       equipScreen()
       break
     case 'equip':
-      if (!unlock(profile, tab === 'skin' ? 'skin' : 'pattern', sample)) {
-        notify('补给券不足 · 完成行动可以获得')
-        return
-      }
-      save()
-      equipScreen()
+      menuEdit(() => {
+        const done = unlock(profile, tab === 'skin' ? 'skin' : 'pattern', sample)
+        if (!done) notify('补给券不足 · 完成行动可以获得')
+        equipScreen()
+        return done
+      })
       break
     case 'settings':
       settingsMenu()
@@ -706,12 +801,15 @@ function action(raw: string) {
     case 'set':
       changeSetting(arg)
       break
-    case 'sound':
-      prefs.muted = !prefs.muted
-      sound.set()
-      save()
-      backHome()
+    case 'sound': {
+      const muted = !prefs.muted
+      menuEdit(() => {
+        prefs.muted = muted
+        sound.set()
+        backHome()
+      })
       break
+    }
     case 'records':
       menu(records(profile))
       break
@@ -750,13 +848,33 @@ root.addEventListener('input', (e) => {
 root.addEventListener('change', (ev) => {
   const select = ev.target
   if (select instanceof HTMLInputElement && select.dataset.axis) {
-    writeDevice()
+    const axis = select.dataset.axis
+    if (axis === 'deadzone' || axis === 'turn') saveDeviceField(axis)
+    else if (/^optic[0-4]$/.test(axis)) {
+      const i = Number(axis.slice(-1)),
+        value = device.zoom[i]
+      writeDevice((d) => {
+        d.zoom[i] = value
+      })
+    }
     return
   }
   if (select instanceof HTMLSelectElement && select.id === 'room-mode') {
     selectedRoom = { mode: select.value as RoomMode, map: 0 }
     menu(roomOptions(selectedRoom, !!endpoint()))
-  } else if (select instanceof HTMLInputElement && select.dataset.pref) save()
+  } else if (select instanceof HTMLInputElement) {
+    const key = select.dataset.pref
+    if (
+      key === 'volume' ||
+      key === 'musicVolume' ||
+      key === 'fov' ||
+      key === 'sensitivity' ||
+      key === 'touchSize'
+    ) {
+      prefs[key] = select.valueAsNumber
+      savePreference(key)
+    }
+  }
 })
 let spin: { id: number; x: number; y: number } | null = null
 canvas.addEventListener('pointerdown', (e) => {
@@ -786,7 +904,11 @@ window.addEventListener(
         notify('请选择字母、Shift、空格或 Tab，P 用于暂停')
         return
       }
-      writeDevice()
+      const action = waiting,
+        code = e.code
+      writeDevice((d) => {
+        bind(d.keys, action, code)
+      })
     }
     waiting = null
     inputSettings(1, root.querySelector('.content')?.scrollTop)
@@ -831,6 +953,13 @@ document.addEventListener('visibilitychange', () => {
   }
 })
 window.addEventListener('blur', park)
+window.addEventListener('storage', (event) => {
+  if (event.key !== storageKey || stage !== 'home' || socket || active) return
+  if (progress.refresh()) {
+    sound.set()
+    backHome()
+  }
+})
 window.addEventListener('pagehide', (ev) => {
   park()
   void toy.flush()
@@ -875,7 +1004,9 @@ function frame(now: number) {
         school.observe(s.actors[id])
         if (school.complete && !profile.career.trained) {
           profile.career.trained = true
-          save()
+          void save((p) => {
+            p.career.trained = true
+          })
         }
       }
       if ((before !== 'active' && s.phase === 'active') || (!alive && s.actors[id].hp > 0))
