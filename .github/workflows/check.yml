@@ -19,10 +19,10 @@ jobs:
           test -s docs/PLAN.md
           test -s docs/PROGRESS.md
           test -s docs/original-audit.md
-          test -z "$(git ls-files -- docs/original docs/bilibili-preview .private .env)"
+          test -z "$(git ls-files -- docs/original docs/bilibili-preview docs/compare/private .private .env)"
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: npm run check
+      - run: npm run release
