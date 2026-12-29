@@ -40,7 +40,7 @@ export function leaderboard(p: Profile, t: Toy, board: number) {
     `<div class="operations" data-board="${board}">
   <div class="board-picker">${names.map((x, i) => btn('board-' + (i + 1), x, undefined, board === i + 1 ? 'picked' : '')).join('')}</div>
   <div class="mission-row"><div>个人纪录<small>${score > 0 ? fmt(board, score) : '暂无成绩'}</small></div><button data-act="uploadscore-${board}" class="primary" ${disabled ? 'disabled' : ''}>${t.preview ? '预览只读' : '加入榜单'}</button></div>
-  <p>${['单场最高作战分', '历史最高竞技分', '今日挑战最高分，按北京时间每日重置', '单局成功撤出的最高物资估值', '击倒 12 个靶标的最短用时'][board - 1]}</p>
+  <p>${['单场最高作战分', '本机当前竞技分，平台保留提交过的最高分', '今日挑战最高分，按北京时间每日重置', '单局成功撤出的最高物资估值', '击倒 12 个靶标的最短用时'][board - 1]}</p>
   <div id="board-rows">${t.leaderboard ? '正在读取平台榜单…' : '本机可查看个人纪录，平台榜单需在哔哩哔哩中打开。'}</div>
   ${t.leaderboard ? btn('refresh-' + board, '刷新榜单', 'reload', 'secondary') : ''}
   </div>`,

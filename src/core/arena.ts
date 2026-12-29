@@ -17,6 +17,7 @@ import { fields, height, isSolid, obstacle, point, type Field } from './maps'
 import { guns, primary } from './gear'
 import { actor, eye, idle, move, magazine, type Actor, type Controls } from './physics'
 import { Navigator, sight } from './nav'
+import { returnPoint } from './reinforcement'
 
 export const modes = {
   duel: { title: '单人决斗', size: 2, team: 1, target: 3, seconds: 65, note: '五局换枪，先得三分或终局领先' },
@@ -88,6 +89,7 @@ export interface Options {
   skin: number
   difficulty: number
   seed: number
+  guided?: boolean
   chapter?: number
   daily?: number
   ranked?: boolean
@@ -335,7 +337,11 @@ export class Arena {
   }
   private reset(a: Actor, newRound: boolean) {
     const { options: o, round } = this.state
-    const spawn = training(o.mode) ? point((a.id - 3) * 5, 7 - Math.abs(a.id - 3) * 10) : this.spawn(a.id)
+    const spawn = training(o.mode)
+      ? point((a.id - 3) * 5, 7 - Math.abs(a.id - 3) * 10)
+      : newRound
+        ? this.spawn(a.id)
+        : returnPoint(this.field, this.state.broken, this.state.actors, a, FFA(o.mode))
     const gun = roundBased(o.mode) ? this.bag[(round - 1) % this.bag.length] : o.weapon
     const fresh = actor(a.id, a.name, a.team, a.bot, spawn, gun, a.skin)
     fresh.gear[1] = magazine(o.sidearm)
@@ -355,6 +361,10 @@ export class Arena {
       mind.target = -1
       mind.next = 0
       mind.route = (mind.route + 1 + Math.floor(this.rng() * 2)) % 3
+      if (!newRound && !training(o.mode) && o.mode !== 'zone') {
+        mind.patrol = this.field.flags[spawn.x < 0 ? 1 : 2]
+        mind.next = this.state.elapsed + 2
+      }
     }
   }
   private bot(a: Actor, dt: number): Controls {

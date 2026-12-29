@@ -4,6 +4,7 @@ import { type State } from '../core/arena'
 import { gearShop, gunLabel, salvageGoods, skills, valueOf } from '../core/operations'
 import { chapters, contracts, upgrades, rankTitle, secured } from '../core/career'
 import { icon } from './icons'
+import { displayCode, type Device } from '../core/bindings'
 
 export function commandCenter(p: Profile) {
   const c = p.career,
@@ -52,10 +53,10 @@ export function depot(p: Profile) {
     'command',
   )
 }
-export function abilityPicker(p: Profile) {
+export function abilityPicker(p: Profile, d: Device) {
   return panel(
     '特遣队装备',
-    `<div class="operations"><p>在特遣对决中，按 F 或触屏技能键使用。联机时沿用所选特技。</p>
+    `<div class="operations"><p>在特遣对决中，按 ${displayCode(d.keys.KeyF)} 或触屏技能键使用。联机时沿用所选特技。</p>
  <div class="grid skills-grid">${skills.map((skill, i) => `<button class="choice ${p.career.skill === i ? 'active' : ''}" data-act="skill-${i}">${icon((['bolt', 'aim', 'heart'] as const)[i])}<small>${skill.cd}s</small><b>${skill.name}</b><span>${skill.brief}</span></button>`).join('')}</div>
  ${btn('special', '前往特遣对决', 'go', 'primary')}</div>`,
     'command',

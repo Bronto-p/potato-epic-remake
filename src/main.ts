@@ -37,6 +37,7 @@ import {
   type ArmTab,
 } from './ui/screens'
 import { Sound } from './platform/sound'
+import { FlightSchool } from './core/academy'
 import { idle, type Controls } from './core/physics'
 
 performance.mark('windport-script')
@@ -68,6 +69,7 @@ let stage: 'home' | 'menu' | 'match' | 'pause' | 'result' = 'home'
 let tab: ArmTab = 'primary',
   sample = 0
 let active: Arena | RemoteMatch | null = null
+let school: FlightSchool | undefined
 let hud: Hud | null = null
 let id = 0,
   accumulator = 0,
@@ -89,6 +91,7 @@ function terminate() {
 }
 function roomForm() {
   terminate()
+  school = undefined
   active = null
   hud = null
   pad.suspend()
@@ -293,6 +296,7 @@ function menu(markup: string) {
 }
 function backHome() {
   terminate()
+  school = undefined
   active = null
   hud = null
   id = 0
@@ -325,6 +329,7 @@ function start(opts: Options = choice) {
   const g = new Arena(o)
   active = g
   id = 0
+  school = o.mode === 'range' && o.guided ? new FlightSchool(g.state.actors[0]) : undefined
   needsHelp = !profile.intro || o.mode === 'range'
   profile.intro = true
   view.enter(g.state)
@@ -337,7 +342,7 @@ function play(reset = false) {
   if (reset) pad.sync(s.actors[id])
   sound.menu(false)
   pad.enabled = true
-  hud = new Hud(root, s, prefs, pad.touch, device)
+  hud = new Hud(root, s, prefs, pad.touch, device, school)
   last = performance.now()
   accumulator = 0
   stage = 'match'
@@ -363,6 +368,10 @@ function finish() {
     s.forfeit && !s.actors.some((a) => a.dealt > 0) ? { points: 0, credits: 0, xp: 0 } : award(profile, s, id)
   const online = active instanceof RemoteMatch
   let extra = summary(s)
+  if (school)
+    extra += school.complete
+      ? '<p>航校合格 · 五项实操全部完成</p>'
+      : '<p>航校实操　' + school.count + ' / 5</p>'
   if (reward.points > 0 || !s.forfeit) {
     const gain = settle(profile, s, id, reward.points, online)
     if (s.options.ranked)
@@ -533,12 +542,12 @@ function action(raw: string) {
       }
       break
     case 'abilities':
-      menu(abilityPicker(profile))
+      menu(abilityPicker(profile, device))
       break
     case 'skill':
       profile.career.skill = n
       save()
-      menu(abilityPicker(profile))
+      menu(abilityPicker(profile, device))
       break
     case 'special':
       choice.mode = 'skills'
@@ -607,6 +616,9 @@ function action(raw: string) {
     case 'range':
       start({ ...choice, mode: 'range' })
       break
+    case 'academy':
+      start({ ...choice, mode: 'range', guided: true })
+      break
     case 'restart':
       if (active instanceof Arena) start(active.state.options)
       break
@@ -626,7 +638,7 @@ function action(raw: string) {
       if (choice.mode !== 'salvage') choice.map %= 3
       else choice.difficulty = 0
       if (choice.mode === 'skills') {
-        menu(abilityPicker(profile))
+        menu(abilityPicker(profile, device))
         break
       }
       backHome()
@@ -640,7 +652,7 @@ function action(raw: string) {
       backHome()
       break
     case 'difficulty':
-      if (choice.mode === 'range') menu(guide(device))
+      if (choice.mode === 'range') menu(guide(device, profile.career.trained))
       else {
         choice.difficulty = (choice.difficulty + 1) % 3
         backHome()
@@ -699,7 +711,7 @@ function action(raw: string) {
       menu(records(profile))
       break
     case 'guide':
-      menu(guide(device))
+      menu(guide(device, profile.career.trained))
       break
   }
 }
@@ -854,6 +866,13 @@ function frame(now: number) {
         alive = s.actors[id].hp > 0
       commands.set(id, s.phase === 'active' ? pad.read(s, id, tick, profile.optic) : idle())
       g.advance(commands)
+      if (school && before === 'active') {
+        school.observe(s.actors[id])
+        if (school.complete && !profile.career.trained) {
+          profile.career.trained = true
+          save()
+        }
+      }
       if ((before !== 'active' && s.phase === 'active') || (!alive && s.actors[id].hp > 0))
         pad.sync(s.actors[id])
       accumulator -= tick
