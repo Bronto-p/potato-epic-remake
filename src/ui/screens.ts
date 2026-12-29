@@ -1,0 +1,228 @@
+import { type Icon, icon } from './icons'
+import { level, type Profile } from '../core/profile'
+import { guns, primary, secondaries, patterns, skins, optics } from '../core/gear'
+import { modes, type Options, type Mode, type State } from '../core/arena'
+import { fields } from '../core/maps'
+import { type Preferences } from '../core/settings'
+
+export const btn = (action: string, txt: string, ico?: Icon, cls = '', hint = txt) =>
+  `<button type="button" data-act="${action}" class="${cls}" aria-label="${hint}">${ico ? icon(ico) : ''}${txt ? '<span>' + txt + '</span>' : ''}</button>`
+const small = (action: string, label: string, ico: Icon) => btn(action, '', ico, 'small', label)
+const coin = (p: Profile) => `<span class="coin">${icon('coins')}${p.credits.toLocaleString('zh-CN')}</span>`
+const badge = `<img src="./mark.svg" class="badge" alt="">`
+export const modeIcons: Record<Mode, Icon> = {
+  duel: 'duel',
+  pairs: 'squad',
+  rush: 'bolt',
+  team: 'flag',
+  zone: 'aim',
+  range: 'range',
+}
+export const difficulties = ['新手', '标准', '精英']
+const brief: Record<Mode, string> = {
+  duel: '1 VS 1',
+  pairs: '2 VS 2',
+  team: '5 VS 5',
+  rush: '6 人',
+  zone: '5 VS 5',
+  range: '12 靶',
+}
+export function home(p: Profile, o: Options) {
+  const mode = modes[o.mode]
+  const map = o.mode === 'range' ? 3 : o.map
+  return `<div class="home ui">
+    <header class="home-head">
+      <div class="logo">${badge}<div><h1>风港行动</h1><b>BREAKWATER</b></div></div>
+      <div class="tools">${coin(p)}${small('sound', '声音', p.prefs.muted ? 'mute' : 'sound')}${small('settings', '设置', 'settings')}</div>
+    </header>
+    <button class="identity" data-act="records" aria-label="战绩">
+      <strong>${icon('medal')} Lv.${level(p)}</strong><span>赤狐小队</span>
+      <i><em style="width:${(p.xp % 250) / 2.5}%"></em></i>
+    </button>
+    <div class="hub">
+      <button data-act="modes" class="current-mode">
+        <span class="key-art">${icon(modeIcons[o.mode])}</span>
+        <span class="mode-copy"><small>${brief[o.mode]} <i></i> ${o.mode === 'range' ? '训练' : '人机对战'}</small><b>${mode.title}</b><span>${mode.note}</span></span>
+        ${icon('next')}
+      </button>
+      <div class="params">
+        ${btn('maps', fields[map].name, 'pins', 'map-select')}
+        ${btn('difficulty', o.mode === 'range' ? '移动靶' : difficulties[o.difficulty], 'bolt', 'difficulty')}
+      </div>
+      <button class="deploy" data-act="start"><span>${o.mode === 'range' ? '进入靶场' : '开始行动'}</span><i></i>${icon('go')}</button>
+    </div>
+    <nav class="dock">
+      ${btn('loadout', '军械库', 'weapon')}
+      ${btn('wardrobe', '外观', 'coat')}
+      ${btn('records', '战绩', 'award')}
+      ${btn('guide', '训练', 'guide')}
+    </nav>
+  </div>`
+}
+export function panel(title: string, inside: string, back = 'home', cls = '') {
+  return `<div class="ui overlay ${cls}"><article class="sheet">
+    <header class="sub-head">${small(back, '返回', 'back')}<h2>${title}</h2></header>
+    <div class="content">${inside}</div>
+  </article></div>`
+}
+export function modesScreen(o: Options) {
+  return panel(
+    '选择行动',
+    `<div class="grid">${(Object.keys(modes) as Mode[])
+      .map(
+        (k) => `<button class="choice ${o.mode === k ? 'active' : ''}" data-act="mode-${k}">
+     ${icon(modeIcons[k])}<small>${brief[k]}</small><b>${modes[k].title}</b><span>${modes[k].note}</span></button>`,
+      )
+      .join('')}</div>`,
+  )
+}
+export function mapsScreen(o: Options) {
+  return panel(
+    '选择战区',
+    `<div class="grid maps">${fields
+      .slice(0, 3)
+      .map(
+        (f, i) => `<button class="choice ${i === o.map ? 'active' : ''}" data-act="map-${i}">
+    <svg viewBox="0 0 44 52" class="minimap" aria-hidden="true"><path d="M1 1H43V51H1Z" fill="#131f29"/>
+    ${f.blocks.map((q) => `<rect x="${q.x + 22 - q.w / 2}" y="${q.z + 26 - q.l / 2}" width="${q.w}" height="${q.l}" fill="${q.h > 1.5 ? '#83b4bf' : '#51707c'}"/>`).join('')}
+    <circle cx="22" cy="47" r="1.7" fill="#36dcc9"/><circle cx="22" cy="5" r="1.7" fill="#ff7043"/></svg>
+    <b>${f.name}</b><span>${f.title}</span></button>`,
+      )
+      .join('')}</div>`,
+  )
+}
+export function guide() {
+  return panel(
+    '训练手册',
+    `<div class="brief"><h3>先在靶场练习</h3><p>跟随移动靶，击倒 12 个目标。近处用腰射，远处开镜。瞄准头部会造成更高伤害。</p>
+    <h3>键盘和鼠标</h3><dl>
+    <dt>移动 / 静步</dt><dd>WASD · Shift</dd><dt>跳跃 / 滑铲</dt><dd>空格 · 跑动时 C</dd>
+    <dt>开火 / 开镜</dt><dd>左键或 K · 右键或 L</dd><dt>换弹 / 切换武器</dt><dd>R · 1 / 2 / 3</dd>
+    <dt>探头 / 转向</dt><dd>Q / E · 方向键</dd><dt>计分板 / 暂停</dt><dd>Tab · Esc</dd></dl>
+    <h3>双指操作</h3><p>左侧摇杆移动。右侧滑动瞄准，按住开火键也能拖动准星。设置可增大按键，启用左手开火或辅助射击。</p>
+    ${btn('range', '进入靶场', 'range', 'primary')}</div>`,
+  )
+}
+const tint = (v: number) => '#' + v.toString(16).padStart(6, '0')
+export type ArmTab = 'primary' | 'secondary' | 'optic' | 'paint' | 'skin'
+export function locker(p: Profile, tab: ArmTab, sample: number) {
+  const cosmetic = tab === 'skin' || tab === 'paint'
+  const selected =
+    tab === 'skin'
+      ? p.skin
+      : tab === 'paint'
+        ? p.pattern
+        : tab === 'optic'
+          ? p.optic
+          : tab === 'secondary'
+            ? p.sidearm
+            : p.weapon
+  const group = tab === 'skin' ? skins : patterns
+  const mask = tab === 'skin' ? p.ownedSkins : p.ownedPaint
+  const gear = guns[tab === 'secondary' ? p.sidearm : p.weapon]
+  const buttons = cosmetic
+    ? group
+        .map(
+          (x, i) =>
+            `<button data-act="sample-${i}" class="swatch ${i === sample ? 'active' : ''}"><i style="background:${tint('tint' in x ? x.tint || gear.tint : x.body)}"></i><b>${x.name}</b><small>${selected === i ? '使用中' : mask & (1 << i) ? '已拥有' : x.cost + ' 券'}</small></button>`,
+        )
+        .join('')
+    : tab === 'optic'
+      ? optics.map((x, i) => btn('optic-' + i, x, 'aim', selected === i ? 'active' : '')).join('')
+      : (tab === 'secondary' ? secondaries : primary)
+          .map((i) =>
+            btn('gun-' + i, guns[i].name + ' · ' + guns[i].code, 'weapon', i === selected ? 'active' : ''),
+          )
+          .join('')
+  return `<div class="ui locker"><header class="sub-head">${small('home', '返回', 'back')}<h2>${tab === 'skin' ? '作战外观' : '军械库'}</h2>${coin(p)}</header>
+    <div class="locker-main sheet">
+    ${
+      tab === 'skin'
+        ? ''
+        : `<nav class="tabs">${['主武器', '副武器', '瞄具', '涂装']
+            .map((x, i) => {
+              const t = ['primary', 'secondary', 'optic', 'paint'][i]
+              return btn('tab-' + t, x, undefined, t === tab ? 'active' : '')
+            })
+            .join('')}</nav>`
+    }
+    <div class="content"><div class="items">${buttons}</div></div>
+    <footer>${
+      cosmetic
+        ? btn(
+            'equip',
+            selected === sample
+              ? '装备中'
+              : mask & (1 << sample)
+                ? '装备'
+                : '解锁并装备 · ' + group[sample].cost + ' 券',
+            selected === sample ? 'check' : 'coat',
+            'primary',
+          )
+        : `<h3>${gear.code}　${gear.type}</h3><div class="stats"><span>伤害 <b>${gear.damage}${gear.pellets > 1 ? ' × ' + gear.pellets : ''}</b></span><span>弹匣 <b>${gear.mag}</b></span><span>射速 <b>${gear.rpm}</b></span></div>`
+    }</footer>
+    </div></div>`
+}
+
+export function settings(p: Preferences, back: string) {
+  const slider = (k: keyof Preferences, title: string, lo: number, hi: number, step: number) =>
+    `<label class="setting">${title}<input aria-label="${title}" type="range" min="${lo}" max="${hi}" step="${step}" value="${p[k]}" data-pref="${k}"><output>${p[k]}</output></label>`
+  const toggle = (k: keyof Preferences, title: string, label?: string) =>
+    `<div class="setting"><span>${title}</span>${btn('set-' + k, label ?? (p[k] ? '开启' : '关闭'), undefined, p[k] ? 'toggle enabled' : 'toggle')}</div>`
+  return panel(
+    '设置',
+    `<div class="settings">
+    ${toggle('quality', '画质', { low: '省电', auto: '自适应', high: '精细' }[p.quality])}
+    ${toggle('input', '操作方式', { keys: '键鼠', auto: '自动识别', touch: '触屏' }[p.input])}
+    ${slider('sensitivity', '瞄准灵敏度', 0.3, 2.5, 0.1)}
+    ${slider('fov', '视场角', 55, 92, 1)}
+    ${slider('touchSize', '触控按钮大小', 0.85, 1.35, 0.05)}
+    ${toggle('third', '第三人称')}
+    ${toggle('reticle', '准星', ['十字', '圆点', '圆环', '青色'][p.reticle])}
+    ${toggle('leftFire', '左侧开火键')}
+    ${toggle('assist', '触控辅助瞄准')}
+    ${toggle('autoFire', '对准目标自动开火')}
+    ${toggle('invert', '反转纵向')}
+    ${toggle('shake', '镜头律动')}
+    ${toggle('fps', '性能显示')}
+    ${toggle('muted', '静音')}
+    ${slider('volume', '音量', 0, 1, 0.05)}
+  </div>`,
+    back,
+  )
+}
+export function records(p: Profile) {
+  return panel(
+    '作战记录',
+    `<div class="brief"><h3>赤狐小队 · Lv.${level(p)}</h3><p>距下一级还差 ${250 - (p.xp % 250)} 经验</p>
+    <dl><dt>行动次数</dt><dd>${p.matches}</dd><dt>胜利</dt><dd>${p.wins}</dd><dt>击倒</dt><dd>${p.kills}</dd><dt>最近命中率</dt><dd>${p.accuracy}%</dd><dt>最高作战分</dt><dd>${p.best}</dd><dt>补给券</dt><dd>${p.credits}</dd></dl></div>`,
+  )
+}
+export function board(s: State, id: number) {
+  return `<div class="score-sheet"><header>队员 <i></i><span>击倒</span><span>阵亡</span><span>伤害</span></header>${s.actors
+    .filter((a) => a.id === 0 || s.options.mode !== 'range')
+    .slice()
+    .sort((a, b) => b.kills - a.kills || b.dealt - a.dealt)
+    .map(
+      (a) =>
+        `<div class="${a.team === s.actors[id].team ? 'friend' : 'enemy'}">${a.id === id ? '你' : a.name}${a.bot ? '<small>AI</small>' : ''}<i></i><span>${a.kills}</span><span>${a.deaths}</span><span>${a.dealt}</span></div>`,
+    )
+    .join('')}</div>`
+}
+export function pause() {
+  return panel(
+    '已暂停',
+    `<nav class="pause-menu">${btn('resume', '继续行动', 'play', 'primary')}${btn('settings', '设置', 'settings')}${btn('restart', '重新开始', 'reload')}${btn('exit', '退出到大厅', 'home')}</nav>`,
+    'resume',
+    'narrow',
+  )
+}
+export function result(s: State, id: number, points: number, credits: number, xp: number) {
+  const winner = s.winner
+  const win = winner === s.actors[id].team
+  return `<div class="ui overlay end"><article class="sheet">
+    <header class="finish ${win ? 'victory' : ''}"><div><span>${modes[s.options.mode].title}　/　${fields[s.options.map].name}</span><h2>${winner === -1 ? '平局' : win ? '行动成功' : '行动失利'}</h2></div><strong>${s.scores.map((n) => Math.floor(n)).join(' : ')}</strong></header>
+    <div class="content">${board(s, id)}<div class="earn"><span>作战分 <b>${points}</b></span><span>补给券 <b>+${credits}</b></span><span>经验 <b>+${xp}</b></span></div></div>
+    <footer>${btn('home', '返回大厅', 'home')}${btn('restart', '再来一局', 'reload', 'primary')}</footer>
+  </article></div>`
+}

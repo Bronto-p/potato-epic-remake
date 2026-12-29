@@ -1,0 +1,527 @@
+import { clamp, flat, fwd, random, rayBox, wrap, type Point } from './math'
+import { fields, height, isSolid, obstacle, point, type Field } from './maps'
+import { guns, primary } from './gear'
+import { actor, eye, idle, move, magazine, type Actor, type Controls } from './physics'
+import { Navigator, sight } from './nav'
+
+export const modes = {
+  duel: { title: '单人决斗', size: 2, team: 1, target: 3, seconds: 65, note: '每回合更换武器，先拿三分' },
+  pairs: {
+    title: '双人协同',
+    size: 4,
+    team: 2,
+    target: 3,
+    seconds: 75,
+    note: '与一名队友并肩作战，率先拿下三局',
+  },
+  rush: {
+    title: '自由混战',
+    size: 6,
+    team: 1,
+    target: 12,
+    seconds: 180,
+    note: '六人各自为战，率先完成十二次击倒',
+  },
+  team: {
+    title: '团队竞技',
+    size: 10,
+    team: 5,
+    target: 40,
+    seconds: 300,
+    note: '双方持续增援，率先拿下四十个击倒',
+  },
+  zone: {
+    title: '信标争夺',
+    size: 10,
+    team: 5,
+    target: 150,
+    seconds: 300,
+    note: '进入信标范围，独占区域积累分数',
+  },
+  range: {
+    title: '海岸靶场',
+    size: 1,
+    team: 1,
+    target: 12,
+    seconds: 120,
+    note: '练习移动、瞄准和射击，击倒十二个靶标',
+  },
+} as const
+export type Mode = keyof typeof modes
+export interface Options {
+  mode: Mode
+  map: number
+  weapon: number
+  sidearm: number
+  skin: number
+  difficulty: number
+  seed: number
+}
+export function defaults(): Options {
+  return { mode: 'duel', map: 0, weapon: 0, sidearm: 1, skin: 0, difficulty: 1, seed: 12345 }
+}
+export interface Shot {
+  type: 'shot'
+  from: Point
+  to: Point
+  by: number
+  gun: number
+  hit: number
+  head: boolean
+  damage: number
+  down: boolean
+}
+export interface Cue {
+  type: 'reload' | 'switch' | 'round' | 'break' | 'result' | 'glass'
+  by: number
+}
+export type GameEvent = Shot | Cue
+export interface State {
+  options: Options
+  actors: Actor[]
+  broken: number[]
+  round: number
+  phase: 'count' | 'active' | 'break' | 'over'
+  time: number
+  elapsed: number
+  scores: number[]
+  winner: number
+  flag: number
+  occupier: number
+}
+const botNames = ['甲板长', '疾风', '鲸落', '栖羽', '松子', '红隼', '浮光', '南星', '归潮', '阿橙']
+const FFA = (mode: Mode) => mode === 'rush'
+export const roundBased = (mode: Mode) => mode === 'duel' || mode === 'pairs'
+export const training = (mode: Mode) => mode === 'range'
+export const RULE_HZ = 60
+export const tick = 1 / RULE_HZ
+export function spreadScore(state: State, who: number) {
+  const a = state.actors[who]
+  return Math.max(
+    0,
+    Math.floor(a.dealt + a.score + Math.max(0, 100 - 20 * a.deaths) + (state.winner === a.team ? 250 : 0)),
+  )
+}
+
+interface Brain {
+  target: number
+  seen: number
+  next: number
+  patrol: Point
+  phase: number
+  route: number
+}
+// The view and the authoritative shot use the same ray, including intervening cover.
+export function trace(field: Field, s: State, a: Actor, dir: Point) {
+  const o = eye(a),
+    g = guns[a.gear[a.slot].gun],
+    blade = g.type === '近战'
+  const wall = obstacle(field, s.broken, o, dir, g.range)
+  let dist = wall.dist
+  if (dir.y < 0) dist = Math.min(dist, -o.y / dir.y)
+  let enemy: Actor | undefined,
+    head = false
+  for (const b of s.actors) {
+    if (b.id === a.id || b.hp <= 0 || b.team === a.team || b.invuln > 0) continue
+    const bh = height - b.low * 0.56
+    const face = eye(b),
+      scale = blade ? 0.45 : 0
+    const top = rayBox(o, dir, face.x, face.y + 0.03, face.z, 0.57 + scale, 0.57 + scale, 0.57 + scale)
+    const center = rayBox(
+      o,
+      dir,
+      (b.x + face.x) / 2,
+      b.y + (bh - 0.48) / 2,
+      (b.z + face.z) / 2,
+      0.68 + scale,
+      bh - 0.48 + scale,
+      0.6 + scale,
+    )
+    const t = Math.min(top, center)
+    if (t < dist) {
+      enemy = b
+      head = top < center
+      dist = t
+    }
+  }
+  const to = point(o.x + dir.x * dist, o.z + dir.z * dist, o.y + dir.y * dist)
+  return { wall, dist, head, enemy, to }
+}
+export class Arena {
+  state: State
+  field: Field
+  events: GameEvent[] = []
+  private rng: () => number
+  private nav: Navigator
+  private minds: Brain[] = []
+  private bag: number[]
+  constructor(opts: Options = defaults(), players = 1) {
+    const o = { ...opts }
+    if (training(o.mode)) o.map = 3
+    this.field = fields[o.map]
+    this.nav = new Navigator(this.field)
+    this.rng = random(o.seed)
+    this.bag = [o.weapon, ...primary.filter((x) => x !== o.weapon)]
+    for (let j = 1; j < this.bag.length - 1; j++) {
+      const k = j + Math.floor(this.rng() * (this.bag.length - j))
+      ;[this.bag[j], this.bag[k]] = [this.bag[k], this.bag[j]]
+    }
+    const rule = modes[o.mode]
+    const actors: Actor[] = []
+    this.state = {
+      options: o,
+      actors,
+      broken: [],
+      round: 1,
+      phase: 'count',
+      time: 2.1,
+      elapsed: 0,
+      scores: Array(FFA(o.mode) ? rule.size : 2).fill(0),
+      winner: -1,
+      flag: 0,
+      occupier: -1,
+    }
+    for (let id = 0; id < rule.size; id++) {
+      const team = FFA(o.mode) ? id : id % 2
+      const human = id < players
+      const a = actor(
+        id,
+        human ? '队员 ' + (id + 1) : botNames[(id - 1 + botNames.length) % botNames.length],
+        team,
+        !human,
+        this.spawn(id),
+        o.weapon,
+        human ? o.skin : (id % 5) + 1,
+      )
+      a.gear[1] = magazine(o.sidearm)
+      actors.push(a)
+      this.minds.push({
+        target: -1,
+        seen: 0,
+        next: 0,
+        patrol: this.field.flags[id % 3],
+        phase: this.rng() * 6.28,
+        route: Math.floor(this.rng() * 3),
+      })
+    }
+    if (training(o.mode)) {
+      this.state.time = 1
+      for (let k = 0; k < 5; k++)
+        actors.push(
+          actor(k + 1, '靶标 ' + (k + 1), 1, true, point((k - 2) * 5, 7 - Math.abs(k - 2) * 10), 0, 0),
+        )
+    }
+  }
+  private spawn(id: number): Point {
+    const spots = this.field.spawns
+    if (this.state.options.mode === 'rush') {
+      const p = [point(-2, 18), point(2, -18), point(16, 0), point(-16, 0), point(-14, -18), point(14, 18)][
+        id
+      ]
+      if (p && !isSolid(this.field, [], p)) return p
+    }
+    return spots[(id % 2) * 5 + Math.floor(id / 2)]
+  }
+  private reset(a: Actor, newRound: boolean) {
+    const { options: o, round } = this.state
+    const spawn = training(o.mode) ? point((a.id - 3) * 5, 7 - Math.abs(a.id - 3) * 10) : this.spawn(a.id)
+    const gun = roundBased(o.mode) ? this.bag[(round - 1) % this.bag.length] : o.weapon
+    const fresh = actor(a.id, a.name, a.team, a.bot, spawn, gun, a.skin)
+    fresh.gear[1] = magazine(o.sidearm)
+    Object.assign(fresh, {
+      kills: a.kills,
+      deaths: a.deaths,
+      shots: a.shots,
+      hits: a.hits,
+      dealt: a.dealt,
+      score: a.score,
+    })
+    Object.assign(a, fresh)
+    a.invuln = newRound || training(o.mode) ? 0 : 1.1
+    const mind = this.minds[a.id]
+    if (mind) {
+      mind.seen = 0
+      mind.target = -1
+      mind.next = 0
+      mind.route = (mind.route + 1 + Math.floor(this.rng() * 2)) % 3
+    }
+  }
+  private bot(a: Actor, dt: number): Controls {
+    const s = this.state,
+      m = this.minds[a.id],
+      o = s.options,
+      diff = o.difficulty,
+      input = idle(a.yaw, a.pitch)
+    const now = s.elapsed
+    let dist = Infinity,
+      target: Actor | undefined
+    for (const b of s.actors) {
+      if (b.hp <= 0 || a.team === b.team) continue
+      const d = flat(a, b)
+      if (d >= dist || !sight(this.field, s.broken, a, b)) continue
+      dist = d
+      target = b
+    }
+    const wep = a.gear[a.slot],
+      def = guns[wep.gun]
+    let dx = 0,
+      dz = 0
+    if (target) {
+      if (m.target !== target.id) {
+        m.target = target.id
+        m.seen = 0
+      }
+      m.seen += dt
+      const p = eye(a),
+        t = eye(target),
+        yaw = Math.atan2(t.x - p.x, p.z - t.z)
+      const jitter = [0.075, 0.039, 0.016][diff]
+      const pitch = Math.atan2(t.y - p.y - 0.28, Math.max(0.1, dist))
+      const aim = yaw + Math.sin(now * 3.91 + m.phase) * jitter
+      const speed = [3.4, 5.2, 7][diff]
+      input.yaw = a.yaw + clamp(wrap(aim - a.yaw), -dt * speed, dt * speed)
+      input.pitch =
+        a.pitch +
+        clamp(pitch + Math.cos(now * 4.7 + m.phase) * jitter * 0.71 - a.pitch, -dt * speed, dt * speed)
+      const openTime = modes[o.mode].seconds - s.time > [3.6, 2.5, 1.35][diff]
+      input.fire =
+        openTime &&
+        Math.abs(wrap(yaw - input.yaw)) < 0.14 &&
+        m.seen > [1.4, 0.82, 0.44][diff] &&
+        (def.auto || !a.fireHeld) &&
+        Math.sin(now * 4.4 + m.phase) < [0.05, 0.47, 0.78][diff]
+      input.ads = dist > 8
+      input.f = dist > (wep.gun === 4 ? 4 : 13) ? 0.65 : dist < 3 ? -0.5 : 0
+      input.x = Math.sin(now * 2.3 + m.phase) * (0.36 + diff * 0.22)
+      if (dist > 23 && wep.gun === 4) input.f = 1
+      if (!wep.left && a.slot === 0 && a.gear[1].left > 0 && dist < 9) input.slot = 1
+      if (m.seen > 1 && Math.hypot(a.vx, a.vz) < 0.3 && dist > 10) input.jump = Math.sin(now * 3) > 0.9
+    } else {
+      m.target = -1
+      if (m.next <= now || flat(m.patrol, a) < 1.25) {
+        m.next = now + 1.2 + this.rng() * 0.45
+        const enemies = s.actors.filter((b) => a.team !== b.team && b.hp > 0)
+        const goal = enemies.reduce<Actor | undefined>(
+          (p, b) => (!p || flat(a, b) < flat(a, p) ? b : p),
+          undefined,
+        )
+        const flank = roundBased(o.mode) && modes[o.mode].seconds - s.time < 4.2 && m.route !== 0
+        m.patrol =
+          s.options.mode === 'zone'
+            ? this.field.flags[s.flag]
+            : flank
+              ? this.field.flags[m.route]
+              : goal
+                ? { ...goal }
+                : this.field.flags[0]
+      }
+      const step = this.nav.next(a, m.patrol)
+      dx = step.x - a.x
+      dz = step.z - a.z
+      input.yaw = a.yaw + clamp(wrap(Math.atan2(dx, -dz) - a.yaw), -7 * dt, 7 * dt)
+      input.pitch = a.pitch * 0.92
+      input.f = flat(a, m.patrol) > 0.7 ? 0.8 : 0
+      input.reload = wep.left < def.mag * 0.6
+      if (a.slot !== 0 && a.gear[0].stock) input.slot = 0
+    }
+    if (o.mode === 'zone' && a.id % 5 !== 4) {
+      const flag = this.field.flags[s.flag]
+      if (flat(a, flag) > 3.25) {
+        const route = this.nav.next(a, flag)
+        const turn = Math.atan2(route.x - a.x, a.z - route.z) - input.yaw
+        input.f = Math.cos(turn)
+        input.x = Math.sin(turn)
+        input.ads = false
+      } else {
+        input.f = 0
+        input.x = 0
+      }
+    }
+    if (!wep.left) input.reload = true
+    return input
+  }
+  private trigger(a: Actor) {
+    const s = this.state,
+      item = a.gear[a.slot],
+      g = guns[item.gun],
+      o = eye(a),
+      blade = g.type === '近战'
+    if (!blade) item.left--
+    a.shots++
+    a.invuln = 0
+    a.cool = 60 / g.rpm
+    const speed = Math.hypot(a.vx, a.vz)
+    const spread =
+      g.scatter * (1 + speed * 0.11) * (1 - a.ads * (g.pellets > 1 ? 0.25 : 0.95)) * (1 - a.low * 0.32)
+    let registered = false
+    for (let n = 0; n < g.pellets; n++) {
+      const yaw = a.yaw + (this.rng() - 0.5) * spread * 2,
+        pitch = a.pitch + a.kick + (this.rng() - 0.5) * spread * 2
+      const dir = fwd(yaw, pitch)
+      const { wall, dist, head, enemy, to } = trace(this.field, s, a, dir)
+      let damage = 0,
+        down = false
+      if (enemy) {
+        const raw = Math.round(g.damage * (head ? g.head : 1) * (dist > g.range * 0.65 ? 0.82 : 1))
+        const absorb = Math.min(enemy.armor, Math.floor(raw * 0.32))
+        enemy.armor -= absorb
+        damage = Math.min(enemy.hp, raw - absorb)
+        enemy.hp -= damage
+        a.dealt += damage
+        if (!registered) {
+          a.hits++
+          registered = true
+        }
+        if (enemy.hp === 0) {
+          down = true
+          a.kills++
+          enemy.deaths++
+          enemy.dead = training(s.options.mode) ? 1.15 : 2.5
+          a.score += 100 + (head ? 35 : 0)
+          if (!roundBased(s.options.mode) && s.options.mode !== 'zone') s.scores[a.team]++
+        }
+      } else if (wall.index >= 0 && dist === wall.dist && this.field.blocks[wall.index].kind === 'glass') {
+        s.broken.push(wall.index)
+        this.events.push({ type: 'glass', by: wall.index })
+      }
+      this.events.push({
+        type: 'shot',
+        by: a.id,
+        from: o,
+        to,
+        gun: item.gun,
+        hit: enemy?.id ?? -1,
+        damage,
+        head,
+        down,
+      })
+    }
+    a.kick = Math.min(a.kick + g.kick * (1 - a.ads * 0.47), 0.085)
+  }
+
+  private control(a: Actor, i: Controls, dt: number) {
+    const s = this.state
+    a.cool = Math.max(0, a.cool - dt)
+    a.invuln = Math.max(0, a.invuln - dt)
+    a.switchTime = Math.max(0, a.switchTime - dt)
+    a.kick *= Math.exp(-10 * dt)
+    if (i.slot >= 0 && i.slot < a.gear.length && i.slot !== a.slot) {
+      a.slot = i.slot
+      a.switchTime = 0.21
+      a.reload = 0
+      a.kick = 0
+      this.events.push({ type: 'switch', by: a.id })
+    }
+    const item = a.gear[a.slot],
+      g = guns[item.gun]
+    if (a.reload > 0) {
+      a.reload = Math.max(0, a.reload - dt)
+      if (a.reload === 0) {
+        const amount = Math.min(g.mag - item.left, item.stock)
+        item.left += amount
+        if (!training(s.options.mode)) item.stock -= amount
+      }
+    }
+    if ((i.reload || item.left === 0) && item.left < g.mag && item.stock > 0 && !a.reload && !a.switchTime) {
+      a.reload = g.reload
+      this.events.push({ type: 'reload', by: a.id })
+    }
+    move(a, i, this.field, s.broken, dt)
+    if (
+      i.fire &&
+      (g.auto || !a.fireHeld) &&
+      a.cool === 0 &&
+      item.left > 0 &&
+      a.reload === 0 &&
+      a.switchTime === 0
+    ) {
+      this.trigger(a)
+    }
+    a.fireHeld = i.fire
+  }
+  private finish(winner: number, over: boolean) {
+    const s = this.state
+    s.winner = winner
+    s.phase = over ? 'over' : 'break'
+    s.time = over ? 0 : 2.3
+    this.events.push({ type: over ? 'result' : 'break', by: winner })
+  }
+  private score(dt: number) {
+    const s = this.state,
+      mode = s.options.mode,
+      rule = modes[mode]
+    if (roundBased(mode)) {
+      const hp = [0, 0]
+      for (const a of s.actors) hp[a.team] += a.hp
+      if (!hp[0] || !hp[1] || s.time <= 0) {
+        const win = hp[0] === hp[1] ? -1 : Number(hp[1] > hp[0])
+        if (win !== -1) s.scores[win]++
+        const over = s.round >= 5 || Math.max(...s.scores) >= rule.target
+        const winner = s.scores[0] === s.scores[1] ? -1 : Number(s.scores[1] > s.scores[0])
+        this.finish(over ? winner : win, over)
+      }
+      return
+    }
+    if (mode === 'zone') {
+      s.flag = Math.floor(s.elapsed / 40) % this.field.flags.length
+      const teams = new Set<number>()
+      for (const a of s.actors) if (a.hp > 0 && flat(a, this.field.flags[s.flag]) < 4.2) teams.add(a.team)
+      s.occupier = teams.size === 0 ? -1 : teams.size === 1 ? [...teams][0] : -2
+      if (s.occupier >= 0) s.scores[s.occupier] += dt * 1.8
+    }
+    const best = Math.max(...s.scores)
+    if (best >= rule.target || s.time <= 0) {
+      let winner = s.scores.indexOf(best)
+      if (s.scores.lastIndexOf(best) !== winner) winner = -1
+      if (training(mode)) winner = best >= rule.target ? 0 : 1
+      this.finish(winner, true)
+    }
+  }
+  // The caller owns the fixed step and consumes queued events after a frame or network tick.
+  advance(inputs: ReadonlyMap<number, Controls>) {
+    const s = this.state,
+      dt = tick,
+      mode = s.options.mode
+    if (s.phase === 'over') return
+    s.time = Math.max(0, s.time - dt)
+    if (s.phase === 'break') {
+      if (s.time === 0) {
+        s.round++
+        s.broken.length = 0
+        for (const a of s.actors) this.reset(a, true)
+        s.time = 1.8
+        s.phase = 'count'
+        s.winner = -1
+        this.events.push({ type: 'round', by: s.round })
+      }
+      return
+    }
+    if (s.phase === 'count') {
+      if (s.time === 0) {
+        s.phase = 'active'
+        s.time = modes[mode].seconds
+      }
+      return
+    }
+    s.elapsed += dt
+    for (const a of s.actors) {
+      if (a.hp <= 0) {
+        if (!roundBased(mode)) {
+          a.dead -= dt
+          if (a.dead <= 0) this.reset(a, false)
+        }
+        continue
+      }
+      if (a.bot && training(mode)) {
+        a.x = (a.id - 3) * 5 + Math.sin(s.elapsed * 1.9 + a.id) * 1.42
+        continue
+      }
+      const input = a.bot ? this.bot(a, dt) : (inputs.get(a.id) ?? idle(a.yaw, a.pitch))
+      this.control(a, input, dt)
+    }
+    this.score(dt)
+  }
+  drain() {
+    return this.events.splice(0)
+  }
+}
