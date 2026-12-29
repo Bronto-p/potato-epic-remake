@@ -274,6 +274,8 @@ export class RemoteMatch {
       ...commands,
       fire: commands.fire || last.fire,
       jump: commands.jump || last.jump,
+      use: commands.use || last.use,
+      heal: commands.heal || last.heal,
       reload: commands.reload || last.reload,
       slot: commands.slot < 0 ? last.slot : commands.slot,
     }

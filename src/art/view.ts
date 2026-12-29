@@ -1,3 +1,4 @@
+import { Objectives } from './objectives'
 import * as T from 'three'
 import { Blocks, clear, group, unlit } from './blocks'
 import { makeAgent } from './agent'
@@ -28,6 +29,7 @@ export class View {
   readonly camera = new T.PerspectiveCamera(68, 1, 0.045, 165)
   readonly hudScene = new T.Scene()
   readonly hudCam = new T.PerspectiveCamera(56, 1, 0.009, 4)
+  private markers?: Objectives
   private world: ReturnType<typeof scenery>
   private hero?: Pilot
   private display?: Weapon
@@ -118,6 +120,7 @@ export class View {
     clear(this.scene)
     this.agents.clear()
     this.targets = []
+    this.markers = undefined
     this.flag = undefined
     this.sparks = []
     this.hero = undefined
@@ -168,8 +171,8 @@ export class View {
     const portrait = aspect < 1 || this.width <= 590
     const small = this.height < 580
     this.camera.fov = portrait ? 48 : 38
-    const centerY = portrait ? (small ? 0.55 : 0.62) : 1.06
-    const distance = portrait ? (small ? 3.91 : 4.27) : 3.99
+    const centerY = portrait ? (small ? 0.55 : 0.62) : small ? 0.88 : 0.962
+    const distance = portrait ? (small ? 3.91 : 4.27) : small ? 4.24 : 4.04
     this.camera.position.set(0.042 * Math.sin(t * 0.35), 1.21, distance)
     this.camera.lookAt(0, centerY, 0)
     this.camera.updateProjectionMatrix()
@@ -194,6 +197,8 @@ export class View {
     if (!this.arena || this.lastMap !== s.options.map || this.current !== s.options.mode)
       this.reset(s.options.map)
     this.current = s.options.mode
+    this.markers ??= new Objectives(this.world.root)
+    this.markers.build(s)
     this.weaponId = -1
     this.shotTime = 0
     if (s.options.mode === 'zone' && !this.flag) {
@@ -381,6 +386,7 @@ export class View {
     const own = s.actors[id]
     const actor = own.hp === 0 ? (s.actors.find((a) => a.hp > 0 && a.team === own.team) ?? own) : own
     this.player(s, actor, look, dt)
+    this.markers?.update(s, this.time, this.camera, id)
     if (this.flag) this.flag.position.copy(fields[s.options.map].flags[s.flag])
     for (const p of s.actors) {
       if (training(s.options.mode) && p.id > 0) {

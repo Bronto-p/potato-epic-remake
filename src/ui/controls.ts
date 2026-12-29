@@ -60,6 +60,7 @@ export class Input {
       if (e.code === 'Space') this.act('jump')
       if (e.code === 'KeyR') this.act('reload')
       if (e.code === 'KeyF') this.act('use')
+      if (e.code === 'KeyH') this.act('heal')
       if (e.code === 'KeyV' || e.code === 'F5') this.flip()
       if (/^Digit[123]$/.test(e.code)) this.act('slot' + (Number(e.code.at(-1)) - 1))
     })
@@ -232,10 +233,17 @@ export class Input {
     for (const p of this.pointers.values()) this.release(p)
     this.pointers.clear()
   }
+  freeCursor() {
+    if (document.pointerLockElement !== this.canvas) return
+    this.hadLock = false
+    this.mouseDown = false
+    this.mouseAim = false
+    document.exitPointerLock()
+  }
   suspend() {
     this.enabled = false
     this.clear()
-    if (document.pointerLockElement === this.canvas) document.exitPointerLock()
+    this.freeCursor()
   }
   sync(a: Actor) {
     this.taps.clear()
@@ -301,6 +309,7 @@ export class Input {
     next.crouch = this.crouching
     next.lean = down('KeyE') - down('KeyQ')
     next.slot = this.weapon
+    next.heal = this.taps.has('heal')
     next.use = this.taps.has('use') || this.held('use') || this.keys.has('KeyF')
     this.weapon = -1
     this.taps.clear()

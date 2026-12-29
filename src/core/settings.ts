@@ -7,6 +7,8 @@ export interface Preferences {
   fov: number
   muted: boolean
   volume: number
+  music: boolean
+  musicVolume: number
   fps: boolean
   input: 'auto' | 'touch' | 'keys'
   reticle: number
@@ -24,6 +26,8 @@ export const defaultLook = (): Preferences => ({
   fov: 70,
   muted: false,
   volume: 0.6,
+  music: true,
+  musicVolume: 0.4,
   fps: false,
   input: 'auto',
   reticle: 0,

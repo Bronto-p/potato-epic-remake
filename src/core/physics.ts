@@ -16,6 +16,7 @@ export interface Controls {
   reload: boolean
   slot: number
   use: boolean
+  heal: boolean
 }
 export const idle = (yaw = 0, pitch = 0): Controls => ({
   x: 0,
@@ -31,6 +32,7 @@ export const idle = (yaw = 0, pitch = 0): Controls => ({
   reload: false,
   slot: -1,
   use: false,
+  heal: false,
 })
 export interface Magazine {
   gun: number
@@ -67,6 +69,7 @@ export interface Actor extends Point {
   cool: number
   ads: number
   kick: number
+  using: boolean
   fireHeld: boolean
   jumpHeld: boolean
   crouchHeld: boolean
@@ -115,6 +118,7 @@ export function actor(
     cool: 0,
     ads: 0,
     kick: 0,
+    using: false,
     fireHeld: false,
     jumpHeld: false,
     crouchHeld: false,

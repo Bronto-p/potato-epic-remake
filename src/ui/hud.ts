@@ -1,7 +1,9 @@
+import { salvageGoods, skills } from '../core/operations'
+import { bag, shop } from './career'
 import { type GameEvent, type State, modes, training, roundBased } from '../core/arena'
 import { guns, opticsZoom } from '../core/gear'
 import { fields } from '../core/maps'
-import { timeLabel, clamp } from '../core/math'
+import { timeLabel, clamp, flat, wrap } from '../core/math'
 import { type Preferences } from '../core/settings'
 import { icon, type Icon } from './icons'
 import { board, btn } from './screens'
@@ -24,19 +26,31 @@ export class Hud {
   private fps = 0
   private dt = 0
   private frames = 0
+  private buyKey = ''
   private map: CanvasRenderingContext2D
+  toggleMap() {
+    this.refs.radar.classList.toggle('big-map')
+  }
   constructor(parent: HTMLElement, s: State, p: Preferences, touch: boolean) {
+    const objective = s.salvage || s.bomb || s.tactics
+    const extra = objective
+      ? '<button data-control="use" class="control use">' +
+        (s.salvage ? '搜' : s.bomb ? '交互' : '技') +
+        '</button>' +
+        (s.salvage ? ctrl('heal', '使用急救包', 'plus', 'heal') : '')
+      : ''
     const pad = `<div class="thumbpad">
       <div data-control="stick" class="stick"><div class="arrows">
       ${ctrl('forward', '向前', 'jump')}${ctrl('back', '后退', 'down')}${ctrl('left', '向左', 'back')}${ctrl('right', '向右', 'go')}</div><i></i></div>
       ${ctrl('fire', '开火', 'fire', 'fire')}${ctrl('ads', '瞄准', 'aim', 'ads')}
       ${ctrl('reload', '换弹', 'reload', 'load')}${ctrl('jump', '跳跃', 'jump', 'jump')}
       ${ctrl('crouch', '蹲伏或滑铲', 'down', 'crouch')}${p.leftFire ? ctrl('fire', '左手开火', 'fire', 'alt-fire') : ''}
-    </div>`
+    ${extra}</div>`
     parent.innerHTML = `<div class="hud ui ${touch ? 'touch' : 'keys'}" style="--touch-scale:${p.touchSize}">
       <div class="top-score" data-control="board"><strong id="blue"></strong><div><span id="clock"></span><small id="mode"></small></div><strong id="red"></strong></div>
       <div class="hud-tools">${btn('pause', '', 'pause', 'small', '暂停')}</div>
-      <canvas id="radar" width="240" height="240"></canvas>
+      <div id="armor"></div><div id="store"></div>
+      <canvas data-act="radar" role="button" aria-label="大地图" id="radar" width="240" height="240"></canvas>
       <div id="numbers"></div><div id="feed"></div><span id="tip"></span>
       <div class="status"><div class="health">${icon('heart')}<b id="hp"></b><i><em id="life"></em></i></div>
       <div class="ammo"><span id="gun"></span><b id="rounds"></b><small id="stock"></small></div></div>
@@ -75,6 +89,10 @@ export class Hud {
     const c = this.map
     const f = fields[s.options.map],
       me = s.actors[id]
+    const large = c.canvas.classList.contains('big-map')
+    const px = large ? 960 : 240
+    if (c.canvas.width !== px) c.canvas.width = c.canvas.height = px
+    c.setTransform(px / 240, 0, 0, px / 240, 0, 0)
     c.clearRect(0, 0, 240, 240)
     c.save()
     c.translate(120, 120)
@@ -82,7 +100,14 @@ export class Hud {
     c.scale(unit, unit)
     c.fillStyle = '#172d3cd9'
     c.fillRect(-f.width / 2, -f.length / 2, f.width, f.length)
-    for (const q of f.blocks) {
+    if (large) {
+      c.strokeStyle = '#afe6f51e'
+      c.lineWidth = 0.28
+      for (let x = -f.width / 2; x < f.width / 2; x += 5)
+        for (let z = -f.length / 2; z < f.length / 2; z += 5) c.strokeRect(x, z, 5, 5)
+    }
+    for (const [index, q] of f.blocks.entries()) {
+      if (q.kind === 'glass' && s.broken.includes(index)) continue
       c.fillStyle = q.h > 1.3 ? '#9eb1b5' : '#506d78'
       c.fillRect(q.x - q.w / 2, q.z - q.l / 2, q.w, q.l)
     }
@@ -93,13 +118,58 @@ export class Hud {
       c.arc(flag.x, flag.z, 4.2, 0, Math.PI * 2)
       c.fill()
     }
+    if (s.salvage) {
+      for (const p of s.salvage.caches)
+        if (!p.open) {
+          c.fillStyle = '#ffcc61'
+          c.fillRect(p.x - 1, p.z - 1, 2, 2)
+        }
+      for (const p of s.salvage.exits) {
+        c.fillStyle = '#55f9ae'
+        c.beginPath()
+        c.arc(p.x, p.z, 2.9, 0, Math.PI * 2)
+        c.fill()
+      }
+    }
+    if (s.bomb) {
+      c.font = 'bold 4px Arial'
+      for (const [i, p] of s.bomb.sites.entries()) {
+        c.fillStyle = i ? '#62fbef' : '#ffb033'
+        c.fillText(i ? 'B' : 'A', p.x - 1, p.z + 1)
+      }
+      if (s.bomb.carrier < 0 || me.team === s.bomb.offense) {
+        const p = s.bomb.device
+        c.fillStyle = '#ff6b32'
+        c.fillRect(p.x - 0.88, p.z - 0.88, 1.76, 1.76)
+      }
+    }
     for (const a of s.actors) {
       if (a.hp <= 0 || a.id === id) continue
-      if (a.team !== me.team && !training(s.options.mode) && a.kick < 0.001) continue
+      if (a.team !== me.team && !training(s.options.mode) && a.kick < 0.001 && !s.tactics?.reveal[id])
+        continue
       c.fillStyle = a.team === me.team ? '#74ffdf' : '#ff6b52'
       c.beginPath()
       c.arc(a.x, a.z, 1.08, 0, Math.PI * 2)
       c.fill()
+    }
+    if (large) {
+      c.font = 'bold 9px sans-serif'
+      c.fillStyle = '#e4fff5'
+      c.textAlign = 'center'
+      c.save()
+      c.scale(1 / unit, 1 / unit)
+      c.fillText('北  /  ' + f.name, 0, -110)
+      c.fillText(
+        s.salvage ? '绿色撤离点　橙色物资箱' : s.bomb ? '橙色装置　A / B 目标区域' : '青色队友　红色枪声',
+        0,
+        115,
+      )
+      c.restore()
+      if (s.salvage) {
+        c.font = 'bold 2.5px sans-serif'
+        c.fillStyle = '#142e35'
+        s.salvage.exits.forEach((p, i) => c.fillText('E' + (i + 1), p.x, p.z + 0.8))
+      }
     }
     c.translate(me.x, me.z)
     c.rotate(me.yaw)
@@ -189,7 +259,7 @@ export class Hud {
     else if (s.phase === 'break')
       banner = s.winner === -1 ? '本轮战平' : s.winner === self ? '拿下本轮' : '本轮失利'
     else if (me.hp <= 0) banner = roundBased(mode) ? '观战队友' : '重新部署　' + Math.ceil(me.dead)
-    this.text('banner', banner)
+
     this.refs.marker.style.opacity = String(clamp(this.hit / 0.12, 0, 1))
     this.refs.wound.style.opacity = String(clamp(this.damage / 0.35, 0, 1))
     if (this.notice <= 0)
@@ -216,13 +286,94 @@ export class Hud {
     } else if (training(mode) && me.kills < 2) {
       tip = '对准移动靶　·　爆头奖励额外分数'
     }
+    if (s.salvage) {
+      const m = s.salvage
+      this.text('red', String(m.required))
+      this.text('blue', String(m.bag.length))
+      this.text('mode', m.bag.length >= m.required ? '前往撤离' : '搜集物资')
+      this.text('armor', '甲 ' + me.armor + ' · 药 ' + (m.kits[id] ?? 0))
+      const target = m.targets[id]
+      const choices = m.bag.length >= m.required ? m.exits : m.caches.filter((c) => !c.open)
+      const goal = choices.reduce((n, p) => (flat(me, n) < flat(me, p) ? n : p), choices[0])
+      if (goal) {
+        const turn = wrap(Math.atan2(goal.x - me.x, me.z - goal.z) - me.yaw)
+        const arrow = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][(Math.round(turn / (Math.PI / 4)) + 8) % 8]
+        tip =
+          arrow +
+          ' ' +
+          (m.bag.length >= m.required ? '撤离点' : '物资箱') +
+          ' ' +
+          Math.ceil(flat(me, goal)) +
+          ' m'
+      }
+      const progress = Math.floor(m.progress[id] * 100)
+      if (target >= 0)
+        tip =
+          '按住' +
+          (touch ? '搜索键' : ' F ') +
+          ' · ' +
+          salvageGoods[m.caches[target].item].name +
+          ' ' +
+          progress +
+          '%'
+      else if (target < -1) tip = '正在撤离 · ' + progress + '%'
+      if (me.hp <= 0) banner = '等待小队撤离'
+    }
+    if (s.tactics) {
+      const t = s.tactics
+      const wait = Math.ceil(t.wait[id])
+      const action = skills[t.abilities[id]]
+      this.text(
+        'armor',
+        action.name +
+          ' · ' +
+          (wait ? wait + 's' : touch ? '就绪' : 'F') +
+          (me.armor ? ' · 甲 ' + me.armor : ''),
+      )
+      if (t.reveal[id] > 0) tip = '声呐定位 · ' + Math.ceil(t.reveal[id]) + 's'
+      else if (t.pulse[id] > 0) tip = action.name
+    }
+    if (s.cup) {
+      this.text('mode', ['八强', '半决赛', '决赛'][s.round - 1] ?? '决赛')
+      if (s.phase === 'count') banner = '对手 ' + s.actors[1].name + '　' + Math.ceil(s.time)
+      else if (s.phase === 'break') banner = '晋级' + (s.round === 1 ? '半决赛' : '决赛')
+    }
+    if (s.bomb) {
+      const b = s.bomb,
+        attack = me.team === b.offense
+      const use = touch ? '按住交互' : '按住 F'
+      this.text('mode', b.planted ? '装置启动' : (attack ? '进攻' : '防守') + ' · 第 ' + s.round + ' 局')
+      this.text('armor', '甲 ' + me.armor + ' · ' + b.cash[id] + ' 点')
+      if (s.phase === 'count') {
+        banner = ''
+        tip = ''
+        const stamp = [s.round, Math.ceil(s.time), b.cash[id], b.orders[id].join('.')].join('~')
+        if (this.buyKey !== stamp) {
+          this.refs.store.innerHTML = shop(s, id)
+          this.buyKey = stamp
+        }
+      } else {
+        if (this.buyKey) {
+          this.buyKey = ''
+          this.refs.store.replaceChildren()
+        }
+        if (b.operator >= 0) tip = (b.planted ? '解除' : '安装') + '中 ' + Math.floor(b.progress * 100) + '%'
+        else if (b.planted) tip = (b.armed ? 'B' : 'A') + ' 点 · ' + (attack ? '保护装置' : use + ' 解除')
+        else if (attack && b.carrier === id) tip = '携带装置 · 进 A / B 区' + use
+        else if (b.carrier === -1) tip = attack ? '前往橙点拾取装置' : '防守 A / B 区'
+        else tip = attack ? '掩护携带者' : '防守 A / B 区'
+      }
+    }
+    this.text('banner', banner)
+
     if (tip !== this.lastHint) {
       this.text('tip', tip)
       this.lastHint = tip
     }
     if (showBoard) {
       const key = s.actors.map((a) => [a.kills, a.deaths, a.dealt].join('.')).join(',')
-      if (key !== this.scores || !this.boardVisible) this.refs.table.innerHTML = board(s, id)
+      if (key !== this.scores || !this.boardVisible)
+        this.refs.table.innerHTML = s.salvage ? bag(s, id) : board(s, id)
       this.scores = key
     } else if (this.boardVisible) this.refs.table.replaceChildren()
     this.boardVisible = showBoard

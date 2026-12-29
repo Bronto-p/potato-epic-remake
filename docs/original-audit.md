@@ -26,7 +26,7 @@ Apple M3 Pro，macOS 27.0，DPR 2。桌面网页缩放只改变视口，不能�
 
 | 浏览器 | 游戏区域 | 观察 |
 | --- | --- | --- |
-| 390×844 | 320×832 | 旋转后的大厅截图中角色被纵向拉长，右下角菜单密集。靶场显示建议横屏。 |
+| 390×844 | 320×832 | 旋转瞬间曾有纵向拉长。以竖屏重新打开并等画面稳定后，比例恢复正常，角色近景占据中央，菜单集中在右下。 |
 | 844×390 | 774×378 | 触控靶场中教学与武器栏重叠。 |
 | 390×420 | 320×408 | 大厅操作区遮住人物，靶场教学、弹药和帧率叠在一起。 |
 | 1280×720 | 1210×708 | 触控显示模式仍复现教学叠字，键鼠布局分开放置生命与弹药。 |
@@ -35,7 +35,7 @@ Apple M3 Pro，macOS 27.0，DPR 2。桌面网页缩放只改变视口，不能�
 2. 宿主页 3502 ms 内有 419 个动画帧间隔，约 119.7 Hz。跨域游戏的实际帧率另读自带 HUD。开启 T3 录屏后的安全区样本为 74、93、93、71、72 FPS。未活动时曾显示 1 FPS，不能把后台节流当成游戏卡顿，也不能把零散截图当成稳定帧率。
 3. T3 直接点恢复后多次回到暂停界面。Esc 和游戏内改键能让射击继续。这个现象可能与预览的指针锁定有关，尚未在普通浏览器与手机复现。
 
-本地取证目录为 docs/original/。入口、大厅、靶场的文件名前缀分别为 entry-、main-、range-touch-，以视口宽x高结尾；另有 quality-finish、bot-map、arena-one、squad-settings、group-choices、match-options、gunsmith、extract-menu、extraction-hud、extract-map、pack、fire-test、reloading 和 shot-live 等 PNG。原始材料只用于本机核验。
+本地取证目录为 docs/original/。入口、大厅、靶场的文件名前缀分别为 entry-、stable-、range-touch-，以视口宽x高结尾；另有 quality-finish、bot-map、arena-one、squad-settings、group-choices、match-options、gunsmith、extract-menu、extraction-hud、extract-map、pack、fire-test、reloading 和 shot-live 等 PNG。原始材料只用于本机核验。
 
 ## 复测补记
 

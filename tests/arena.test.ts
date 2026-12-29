@@ -118,6 +118,7 @@ test('all rules settle on a bounded clock, and scores stop changing afterwards',
     g.state.phase = 'active'
     g.state.time = 0.005
     g.state.round = 5
+    if (mode === 'breach') g.state.scores = [4, 4]
     frames(g, 1)
     assert.equal(g.state.phase, 'over', mode)
     const state = structuredClone(g.state)
