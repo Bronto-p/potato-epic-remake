@@ -188,17 +188,19 @@ function district(n: number): Field {
       } else if (a === 1) {
         boxes.push(
           block('cargo', x, z, 3.1, 3.2, 8.4, n % 3),
-          block('cargo', x + side * 5.6, z - 2.6, 7.4, 3.2, 3.1, (n + 2) % 4),
+          block('cargo', x + side * 5, z - 2.6, 6.6, 3.2, 3.1, (n + 2) % 4),
         )
         boxes.push(
           block('step', x - side * 2.6, z + 1, 1.8, 0.88, 2),
           block('crate', x + side * 3, z + 1, 2, 1.75, 2),
         )
       } else if (a === 2) {
-        boxes.push(block('wall', x, z, 10, 1.06, 0.84), block('glass', x, z, 10, 2.1, 0.24, 0, 1.06))
+        // Leave a walkable lane between the silo and the glazed wall,
+        // including a grid cell with clearance for the navigation overlay.
+        boxes.push(block('wall', x, z + 1, 10, 1.06, 0.84), block('glass', x, z + 1, 10, 2.1, 0.24, 0, 1.06))
         boxes.push(
           block('silo', x + side * 5, z - 3, 3.45, 5, 3.45),
-          block('drum', x - side * 4, z + 1, 1, 1.3, 1, 1),
+          block('drum', x - side * 4, z, 1, 1.3, 1, 1),
         )
       } else {
         boxes.push(
@@ -210,9 +212,13 @@ function district(n: number): Field {
       const outside = side * 23
       if (n === 2 || n === 3) boxes.push(block('bunker', outside, z, 5.7, 3.5 + row * 0.88, 7.7))
       else boxes.push(block('cargo', outside, z, 3.2, 3.15, 7.4, row % 4))
-      boxes.push(block('crate', outside - side * 3.3, z + 4, 1.9, 1, 1.9))
+      boxes.push(block('crate', outside - side * (n < 2 ? 4.4 : 3.3), z + 4, 1.9, 1, 1.9))
     }
-    boxes.push(block('barrier', side * 3.6, 28, 4.2, 1, 1), block('wall', side * 5, -29, 4.8, 1.4, 1))
+    // Keep the east-west lane south of Cedar Camp's glass walkable.
+    boxes.push(
+      block('barrier', side * 3.6, n === 2 ? 29 : 28, 4.2, 1, 1),
+      block('wall', side * 5, -29, 4.8, 1.4, 1),
+    )
     for (let j = 0; j < 3; j++) boxes.push(block('crate', side * 29, 24 - j * 23, 2.4, 2.7, 2.4))
   }
   // Keep two continuous through streets, then put a different landmark on each skyline.

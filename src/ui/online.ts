@@ -20,7 +20,7 @@ export function roomOptions(config: Selection, enabled: boolean) {
     <p>${config.mode === 'salvage' ? '快速匹配两人出发，货袋共享。一人撤出，全队入库。' : '快速匹配两人开局，剩余位置由电脑补齐。'}</p>
     <div class="room-buttons">${btn('find', '快速匹配', 'bolt', 'primary')}${btn('create', '创建房间', 'squad', 'secondary')}</div>
     ${config.mode === 'duel' ? '' : btn('full', '全员匹配 · 等齐 ' + modes[config.mode].size + ' 人', 'squad', 'secondary')}
-    ${config.mode === 'duel' || config.mode === 'pairs' ? btn('rank', '排位匹配 · 计竞技分', 'medal', 'secondary') : ''}
+    ${config.mode === 'duel' || config.mode === 'pairs' ? btn('rank', '排位匹配 · 手动瞄准开火', 'medal', 'secondary') + '<p>排位计入竞技分，关闭辅助瞄准和自动开火。</p>' : ''}
     <div class="join-code"><input maxlength="6" inputmode="numeric" enterkeyhint="go" id="room-code" placeholder="6 位房间码" autocomplete="off" aria-label="房间码">
     ${btn('join', '加入', 'go', 'secondary')}</div>
   </div>`,
@@ -53,7 +53,7 @@ export function lobby(snapshot: Lobby, id: number) {
     wait,
     `<div class="connect">
     <h3>${modes[game.mode].title}　/　${fields[game.mode === 'salvage' ? 4 + game.map : game.map].name}</h3>
-    ${publicMatch ? `<p>${game.full ? waiting : game.mode === 'salvage' ? '正在寻找协作队员。' : '正在寻找对手，匹配成功后自动开局。'}</p>` : `<div class="line"><span>房间码</span><b class="invite-code">${code}</b>${btn('copy', '复制', undefined, 'secondary')}</div>`}
+    ${publicMatch ? `<p>${game.full ? waiting : game.mode === 'salvage' ? '正在寻找协作队员。' : game.ranked ? '正在寻找对手。排位须手动瞄准、开火。' : '正在寻找对手，匹配成功后自动开局。'}</p>` : `<div class="line"><span>房间码</span><b class="invite-code">${code}</b>${btn('copy', '复制', undefined, 'secondary')}</div>`}
     <div class="roster ${size >= 6 ? 'large-roster' : ''}">${members
       .map(
         (

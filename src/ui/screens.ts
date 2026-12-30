@@ -187,11 +187,13 @@ export function locker(p: Profile, tab: ArmTab, sample: number) {
     </div></div>`
 }
 
-export function settings(p: Preferences, back: string) {
+export function settings(p: Preferences, back: string, ranked = false) {
   const slider = (k: keyof Preferences, title: string, lo: number, hi: number, step: number) =>
     `<label class="setting">${title}<input aria-label="${title}" type="range" min="${lo}" max="${hi}" step="${step}" value="${p[k]}" data-pref="${k}"><output>${p[k]}</output></label>`
   const toggle = (k: keyof Preferences, title: string, label?: string) =>
-    `<div class="setting"><span>${title}</span>${btn('set-' + k, label ?? (p[k] ? '开启' : '关闭'), undefined, p[k] ? 'toggle enabled' : 'toggle')}</div>`
+    ranked && (k === 'autoFire' || k === 'assist')
+      ? `<div class="setting"><span>${title}</span><button class="toggle" type="button" disabled>排位禁用</button></div>`
+      : `<div class="setting"><span>${title}</span>${btn('set-' + k, label ?? (p[k] ? '开启' : '关闭'), undefined, p[k] ? 'toggle enabled' : 'toggle')}</div>`
   return panel(
     '设置',
     `<div class="settings">

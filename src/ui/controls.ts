@@ -323,6 +323,9 @@ export class Input {
   }
   private track(s: State, me: Actor, dt: number) {
     this.firingAssist = false
+    // Keep manual controls intact in rated rooms without rewriting the
+    // person's practice preferences or exposing the next target.
+    if (s.options.ranked) return
     if (!this.prefs.autoFire && (!this.touch || !this.prefs.assist)) return
     let nearest = 0.155
     const o = eye(me)

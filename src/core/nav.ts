@@ -22,17 +22,17 @@ export class Navigator {
       Math.floor(id / this.width) + 0.5 - this.length / 2,
     )
   }
-  private nearest(p: Point) {
+  private nearest(p: Point, reachable?: (anchor: Point, index: number) => boolean) {
     const origin = Math.floor(p.z + this.length / 2) * this.width + Math.floor(p.x + this.width / 2)
-    if (this.free[origin]) return origin
-    let best = origin,
-      dist = Infinity
+    if (this.free[origin] && (!reachable || reachable(p, origin))) return origin
+    let best = reachable ? -1 : origin,
+      dist = reachable ? 4 : Infinity
     for (let i = -3; i <= 3; i++)
       for (let j = -3; j <= 3; j++) {
         const id = origin + i * this.width + j
         if (!this.free[id]) continue
         const d = flat(p, this.pos(id))
-        if (d < dist) {
+        if (d < dist && (!reachable || reachable(p, id))) {
           best = id
           dist = d
         }
@@ -69,6 +69,34 @@ export class Navigator {
     const beyond = flow[next]
     if (beyond >= 0 && beyond - start === 2 * (next - start)) return this.pos(beyond)
     return this.pos(next)
+  }
+  // Unlike a bot steering towards a goal, the overlay must never offer a
+  // straight-line fallback across a wall. Only join verified ground segments.
+  trail(from: Point, to: Point) {
+    const clear = (anchor: Point, index: number) => {
+      const center = this.pos(index)
+      const n = Math.ceil(flat(center, anchor) / 0.1)
+      for (let i = 0; i < n; i++) {
+        const p = point(
+          anchor.x + ((center.x - anchor.x) * i) / n,
+          anchor.z + ((center.z - anchor.z) * i) / n,
+        )
+        if (isSolid(this.map, [], p)) return false
+      }
+      return true
+    }
+    const start = this.nearest(from, clear),
+      end = this.nearest(to, clear)
+    if (start < 0 || end < 0) return []
+    const flow = this.flow(end)
+    if (flow[start] < 0) return []
+    const path = [from, this.pos(start)]
+    for (let i = start; i !== end; i = flow[i]) {
+      const next = flow[i]
+      if (next === end || next - i !== flow[next] - next) path.push(this.pos(next))
+    }
+    path.push(to)
+    return path
   }
 }
 export function sight(field: Field, broken: number[], a: Actor, b: Actor) {
