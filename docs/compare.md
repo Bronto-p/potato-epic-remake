@@ -26,11 +26,11 @@
 
 ## 四种尺寸
 
-| 尺寸 | 大厅 | 对局 | 结算 |
+| 尺寸 | 大厅 | 对局（触屏） | 结算 |
 | --- | --- | --- | --- |
-| 844×390 | ![](compare/home-844x390.jpg) | ![](compare/match-844x390.jpg) | ![](compare/result-844x390.jpg) |
-| 390×844 | ![](compare/home-390x844.jpg) | ![](compare/match-390x844.jpg) | ![](compare/result-390x844.jpg) |
-| 390×420 | ![](compare/home-390x420.jpg) | ![](compare/match-390x420.jpg) | ![](compare/result-390x420.jpg) |
+| 844×390 | ![](compare/home-844x390.jpg) | ![](compare/touch-844x390.jpg) | ![](compare/result-844x390.jpg) |
+| 390×844 | ![](compare/home-390x844.jpg) | ![](compare/touch-390x844.jpg) | ![](compare/result-390x844.jpg) |
+| 390×420 | ![](compare/home-390x420.jpg) | ![](compare/touch-390x420.jpg) | ![](compare/result-390x420.jpg) |
 
 ## 玩法覆盖
 

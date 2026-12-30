@@ -8,7 +8,7 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| Toy 包 | [potato-epic-remake-toy.zip](../release/potato-epic-remake-toy.zip)，1,819,398 字节，解压 2,480,390 字节 |
+| Toy 包 | [potato-epic-remake-toy.zip](../release/potato-epic-remake-toy.zip)，1,819,413 字节，解压 2,480,481 字节 |
 | 校验 | [SHA256SUMS](../release/SHA256SUMS)，打包时解包逐字节核对 |
 | 内容 | index.html（内含脚本、样式和图标）、lobby.mp3、art/ 下 36 张自制 webp、Three.js 许可 |
 
