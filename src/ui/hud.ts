@@ -8,6 +8,7 @@ import { guns, throughScope, zoomOf } from '../core/gear'
 import { fields, zoneRadius, zoneInterval, flagColor } from '../core/maps'
 import { timeLabel, clamp, flat, wrap, fwd, type Point } from '../core/math'
 import type { Actor } from '../core/physics'
+import { Navigator } from '../core/nav'
 import { type Preferences } from '../core/settings'
 import { applyLayout, fingers, touchButtons } from './touch'
 import { displayCode, type Device } from '../core/bindings'
@@ -19,6 +20,16 @@ const playerName = (s: State, id: number, me: number) =>
 function bearing(me: Actor, goal: Point) {
   const turn = wrap(Math.atan2(goal.x - me.x, me.z - goal.z) - me.yaw)
   return ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][(Math.round(turn / (Math.PI / 4)) + 8) % 8]
+}
+// Only static objectives and known loot can be path targets. No player
+// coordinates or hidden shot information are passed to the navigator.
+export function routeTarget(s: State, me: Actor) {
+  if (me.hp <= 0) return
+  if (s.options.mode === 'zone') return fields[s.options.map].flags[s.flag]
+  const m = s.salvage
+  if (!m) return
+  const choices = m.bag.length >= m.required ? m.exits : m.caches.filter((c) => !c.open)
+  return choices.reduce((near, p) => (flat(me, near) < flat(me, p) ? near : p), choices[0])
 }
 export class Hud {
   private el: HTMLElement
@@ -39,8 +50,10 @@ export class Hud {
   private frames = 0
   private buyKey = ''
   private map: CanvasRenderingContext2D
+  private nav?: Navigator
   toggleMap() {
-    this.refs.radar.classList.toggle('big-map')
+    const open = this.refs.radar.classList.toggle('big-map')
+    this.refs.radar.setAttribute('aria-label', open ? '关闭大地图' : '大地图')
   }
   resize() {
     if (this.el.isConnected && this.el.classList.contains('touch')) applyLayout(this.el, this.device)
@@ -174,6 +187,29 @@ export class Hud {
         c.fillRect(p.x - 0.88, p.z - 0.88, 1.76, 1.76)
       }
     }
+    const goal = large ? routeTarget(s, me) : undefined
+    let route = false
+    if (goal && flat(me, goal) > (s.salvage ? 2.8 : zoneRadius)) {
+      this.nav ??= new Navigator(f)
+      const line = this.nav.trail(me, goal)
+      if (line.length) {
+        route = true
+        c.save()
+        c.lineCap = 'round'
+        c.lineJoin = 'round'
+        c.beginPath()
+        c.moveTo(me.x, me.z)
+        for (const pos of line) c.lineTo(pos.x, pos.z)
+        c.lineWidth = 1.3
+        c.strokeStyle = '#160f0d'
+        c.stroke()
+        c.lineWidth = 0.66
+        c.strokeStyle = '#ffe86b'
+        c.setLineDash([0.94, 0.75])
+        c.stroke()
+        c.restore()
+      }
+    }
     for (const a of s.actors) {
       if (a.hp <= 0 || a.id === id) continue
       if (a.team !== me.team && !training(s.options.mode) && a.kick < 0.001 && !s.tactics?.reveal[id])
@@ -191,7 +227,15 @@ export class Hud {
       c.scale(1 / unit, 1 / unit)
       c.fillText('北  /  ' + f.name, 0, -110)
       c.fillText(
-        s.salvage ? '绿色撤离点　橙色物资箱' : s.bomb ? '橙色装置　A / B 目标区域' : '蓝色队友　红色枪声',
+        route
+          ? s.salvage
+            ? '黄线为路线　绿色撤离点　橙色物资箱'
+            : '黄线为路线　白圈为下一信标'
+          : s.salvage
+            ? '绿色撤离点　橙色物资箱'
+            : s.bomb
+              ? '橙色装置　A / B 目标区域'
+              : '蓝色队友　红色枪声',
         0,
         115,
       )
@@ -255,7 +299,9 @@ export class Hud {
     this.text(
       'mode',
       roundBased(mode)
-        ? '第 ' + s.round + ' 回合'
+        ? s.options.ranked
+          ? '排位 第' + s.round + '局'
+          : '第 ' + s.round + ' 回合'
         : mode === 'zone'
           ? s.occupier === -2
             ? '争夺中'
@@ -366,8 +412,7 @@ export class Hud {
       this.text('mode', m.bag.length >= m.required ? '前往撤离' : '搜集物资')
       this.text('armor', '甲 ' + me.armor + ' · 药 ' + (m.kits[id] ?? 0))
       const target = m.targets[id]
-      const choices = m.bag.length >= m.required ? m.exits : m.caches.filter((c) => !c.open)
-      const goal = choices.reduce((n, p) => (flat(me, n) < flat(me, p) ? n : p), choices[0])
+      const goal = routeTarget(s, me)
       if (goal) {
         const arrow = bearing(me, goal)
         tip =

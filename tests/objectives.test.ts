@@ -172,3 +172,86 @@ test('only visible living squadmates have a signal, including when spectating', 
   assert.equal(mesh.geometry.drawRange.count, 6)
   clear(scene)
 })
+
+test('expanded map paths stay on open ground for the battle and extraction objectives', () => {
+  let count = 0
+  for (const [i, f] of fields.entries()) {
+    if (i === 3) continue
+    const nav = new Navigator(f)
+    const destinations = [...f.flags]
+    if (i >= 4)
+      destinations.push(...new Arena({ ...defaults(), mode: 'salvage', map: i - 4 }).state.salvage!.caches)
+    for (const from of [...f.spawns, ...destinations])
+      for (const goal of destinations) {
+        if (from === goal) continue
+        const line = nav.trail(from, goal)
+        assert.equal(line[0], from)
+        assert.equal(line.at(-1), goal)
+        for (let j = 1; j < line.length; j++) {
+          const first = line[j - 1],
+            next = line[j]
+          const steps = Math.ceil(flat(first, next) * 10)
+          for (let n = 1; n <= steps; n++) {
+            const p = point(
+              first.x + ((next.x - first.x) * n) / steps,
+              first.z + ((next.z - first.z) * n) / steps,
+            )
+            assert.ok(!isSolid(f, [], p), f.name)
+          }
+        }
+        count++
+      }
+  }
+  assert.equal(count, 1004)
+})
+test('the expanded map only tracks live, public goals and never routes to a combatant', async () => {
+  const { routeTarget } = await import('../src/ui/hud')
+  const s = new Arena({ ...defaults(), mode: 'salvage' }).state
+  const me = s.actors[0],
+    m = s.salvage!
+  const seen = routeTarget(s, me)!
+  assert.ok(m.caches.some((c) => c === seen))
+  assert.ok(!s.actors.some((a) => a === seen))
+  m.caches.find((c) => c === seen)!.open = true
+  assert.notEqual(routeTarget(s, me), seen)
+  m.bag.push(0, 1, 2, 3)
+  assert.ok(m.exits.includes(routeTarget(s, me)!))
+  me.hp = 0
+  assert.equal(routeTarget(s, me), undefined)
+  const game = new Arena({ ...defaults(), mode: 'zone' })
+  for (let i = 0; i < 3; i++) {
+    game.state.flag = i
+    assert.equal(routeTarget(game.state, game.state.actors[0]), game.field.flags[i])
+  }
+  const d = new Arena(defaults()).state
+  assert.equal(routeTarget(d, d.actors[0]), undefined)
+  const nav = new Navigator(game.field)
+  const blocked = game.field.blocks.find((b) => b.kind === 'crate')!
+  assert.deepEqual(nav.trail(game.field.spawns[0], point(blocked.x, blocked.z)), [])
+})
+
+test('ground positions close to crates and silo lanes keep their trail', () => {
+  for (const [map, x, z] of [
+    [0, -12.96077, -1.97212],
+    [4, -21.03272, -5.57624],
+    [5, -11.75873, -24.81552],
+    [5, -21.01627, -20.55986],
+    [6, 19.67346, -22.98828],
+    [7, -19.70855, 18.22426],
+  ]) {
+    const f = fields[map]
+    const origin = point(x, z)
+    assert.equal(isSolid(f, [], origin), false)
+    const nav = new Navigator(f)
+    for (const goal of f.flags) assert.ok(nav.trail(origin, goal).length >= 2)
+  }
+})
+
+test('Cedar Camp has a clear path between the glazed wall and the starting barrier', () => {
+  const f = fields[6],
+    nav = new Navigator(f)
+  for (let x = 1; x < 7; x += 0.1) assert.equal(isSolid(f, [], point(x, 27.5)), false)
+  const lane = nav.trail(point(1.5, 27.5), point(6.5, 27.5))
+  assert.ok(lane.length > 1)
+  for (const p of lane) assert.equal(p.z, 27.5)
+})

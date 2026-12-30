@@ -414,7 +414,7 @@ function finish() {
 let shownPrefs = { ...prefs }
 function settingsMenu() {
   shownPrefs = { ...prefs, input: device.input }
-  menu(settings(shownPrefs, active ? 'paused' : 'home'))
+  menu(settings(shownPrefs, active ? 'paused' : 'home', active?.state.options.ranked === true))
 }
 function changeSetting(key: string) {
   // Actions refer to the visible setting. A different tab may have changed
