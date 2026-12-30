@@ -39,7 +39,7 @@ test('guided practice tracks game actions in any order and uses the active key m
   me.reload = 0
   course.observe(me)
   assert.equal(course.complete, true)
-  assert.match(course.prompt(me, device, false), /合格/)
+  assert.match(course.prompt(me, device, false), /教学完成/)
 })
 test('switching weapons mid-reload never credits the interrupted reload', () => {
   const game = new Arena({ ...defaults(), mode: 'range' })
@@ -85,7 +85,7 @@ test('new records retain the last three outcomes only, including a real 0% and a
   assert.equal(p.career.recent[0][3], 1)
   assert.deepEqual(unpack(encode(p))?.career.recent, p.career.recent)
   const summary = result(s, 0, 400, 12, 40, true)
-  assert.ok(summary.indexOf('作战分') < summary.indexOf('全员战况'))
+  assert.ok(summary.indexOf('本场评分') < summary.indexOf('score-sheet'))
   assert.match(summary, /50%/)
 })
 test('account summaries fit in one KV with late progress, reject invalid rows and migrate old saves', () => {

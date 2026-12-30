@@ -6,37 +6,37 @@ import { clamp } from './math'
 
 export const chapters: { title: string; body: string; goal: string; mode: Mode; map: number }[] = [
   {
-    title: '一封未寄出的信',
-    body: '港口整夜停电，巡防队收到一段断续的求救声。先通过航校的靶标测试，拿回出勤资格。',
-    goal: '完成海岸靶场',
+    title: '新兵报到',
+    body: '前线缺人。先去竹林靶场领枪，把十二个靶子打完，教官才肯放你上场。',
+    goal: '完成竹林靶场',
     mode: 'range',
     map: 0,
   },
   {
-    title: '退潮线',
-    body: '一座浮桥在风暴中断裂。桥下的应急箱内装有修复电台所需的零件。搜到物资，赶在海水倒灌前离开。',
-    goal: '从浮桥货场成功撤离',
+    title: '断掉的补给',
+    body: '旧仓园区的货没人敢取。进去搜两箱物资，活着走到绿圈，今晚全队才有饭吃。',
+    goal: '从旧仓园区成功撤离',
     mode: 'salvage',
     map: 0,
   },
   {
-    title: '峡谷回声',
-    body: '电台恢复，信号却指向了早已停工的矿场。穿过风沙，赢下驿站的封锁战。',
-    goal: '赢得红沙驿站双人协同',
+    title: '黄昏擂台',
+    body: '红砖角斗场来了一对不服气的老手。带上队友，三局之内让他们闭嘴。',
+    goal: '赢得红砖角斗场双人协同',
     mode: 'pairs',
     map: 1,
   },
   {
-    title: '极夜灯火',
-    body: '失联船队被浮冰包围。夺回雷达站的信标，把它们引回安全航道。',
-    goal: '赢得蓝冰雷达站信标争夺',
+    title: '雪夜夺旗',
+    body: '雪岭小镇的旗子一晚上换了四次主人。趁雪没停，把它插稳。',
+    goal: '赢得雪岭小镇据点争夺',
     mode: 'zone',
     map: 2,
   },
   {
-    title: '回到风港',
-    body: '最后一艘补给船即将靠岸。用特技掩护队友，守住港口，为失联的船员点亮归航灯。',
-    goal: '赢得十七码头特遣对决',
+    title: '守住客栈',
+    body: '最后一战回到青竹客栈。用上你的特技，把前线守到天亮。',
+    goal: '赢得青竹客栈特遣对决',
     mode: 'skills',
     map: 0,
   },
@@ -44,7 +44,7 @@ export const chapters: { title: string; body: string; goal: string; mode: Mode; 
 export const upgrades = [
   { title: '扩容背包', body: '额外携带一件货物', cost: 55 },
   { title: '救护装备', body: '增加一份急救包和 10 点护甲', cost: 70 },
-  { title: '防潮保管箱', body: '失利时额外保留一件物资', cost: 90 },
+  { title: '保险箱', body: '失利时额外保留一件物资', cost: 90 },
 ]
 export function dayNumber(at = Date.now()) {
   return Math.floor((at + 8 * 3600000) / 86400000)
@@ -222,4 +222,4 @@ export function settle(p: Profile, s: State, id: number, points: number, online 
   return { delta, value: valueOf(secured(s)) }
 }
 export const rankTitle = (elo: number) =>
-  elo >= 1700 ? '舰长' : elo >= 1450 ? '领航员' : elo >= 1250 ? '舵手' : elo >= 1100 ? '水手长' : '水手'
+  elo >= 1700 ? '元帅' : elo >= 1450 ? '队长' : elo >= 1250 ? '班长' : elo >= 1100 ? '老兵' : '新兵'

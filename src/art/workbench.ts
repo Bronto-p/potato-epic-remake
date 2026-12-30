@@ -12,9 +12,10 @@ export function inspectionArea(parent: HTMLElement) {
   const h = head.getBoundingClientRect(),
     bounds = parent.getBoundingClientRect()
   const wide = controls.offsetWidth < parent.clientWidth * 0.67
-  const left = h.left - bounds.left,
-    top = h.bottom - bounds.top
-  const right = wide ? controls.offsetLeft + holder.offsetLeft : h.right - bounds.left
+  const edge = controls.offsetLeft + holder.offsetLeft
+  const top = h.bottom - bounds.top
+  const left = wide ? edge + controls.offsetWidth : h.left - bounds.left
+  const right = h.right - bounds.left
   const bottom = wide
     ? holder.offsetHeight + holder.offsetTop - (h.top - bounds.top - holder.offsetTop)
     : controls.offsetTop + holder.offsetTop
@@ -44,7 +45,7 @@ export class Workbench {
         float rim = 1.-smoothstep(1.4,2.3,length(cell+vec2(0.,.95)));
         float seam = step(1.,mod(p.x+28.,360.));
         float nick=fract(sin(dot(floor(p),vec2(48.028,173.155)))*1178.6);
-        vec3 mat=mix(vec3(.012,.010,.009),vec3(.129,.123,.104),grad);
+        vec3 mat=mix(vec3(.010,.018,.022),vec3(.105,.205,.215),grad);
         mat+=.024*rim+.0045*nick;
         mat*=.24+.76*pin;
         mat*=.47+.53*seam;
@@ -70,11 +71,11 @@ export class Workbench {
     this.camera.position.z = 2500
     this.shell.position.z = -1800
     this.shade.position.z = -1700
-    this.scene.add(this.shell, this.shade, new T.HemisphereLight(0xfff9ef, 0xdfba90, 1.57))
+    this.scene.add(this.shell, this.shade, new T.HemisphereLight(0xf4fbff, 0xc9a883, 3.1))
     for (const [x, y, z, color, amp] of [
-      [-2, 3, 2, 0xfff5de, 3.1],
-      [1, 2, -2, 0xf8b062, 2.6],
-      [3, 0, 2, 0xc2dbed, 1.15],
+      [-2, 3, 2, 0xfff3dc, 7.2],
+      [1, 2, -2, 0xffa04e, 6],
+      [3, 0, 2, 0xb9dcf2, 3],
     ]) {
       const light = new T.DirectionalLight(color, amp)
       light.position.set(x, y, z)

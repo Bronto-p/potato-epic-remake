@@ -73,11 +73,11 @@ test('queue notice and in-match settings describe the rated restriction and pres
   for (const mode of ['duel', 'pairs'] as const)
     assert.match(roomOptions({ mode, map: 0 }, true), /手动瞄准开火/)
   assert.doesNotMatch(roomOptions({ mode: 'zone', map: 0 }, true), /排位匹配/)
-  const locked = settings(prefs, 'paused', true)
+  const locked = settings(prefs, 'paused', true, 'controls')
   assert.equal(locked.match(/排位禁用/g)?.length, 2)
   for (const k of ['assist', 'autoFire']) {
     assert.ok(!locked.includes('set-' + k))
-    assert.ok(settings(prefs, 'home').includes('set-' + k))
+    assert.ok(settings(prefs, 'home', false, 'controls').includes('set-' + k))
   }
   assert.match(locked, /set-input/)
 })

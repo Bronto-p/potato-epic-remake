@@ -4,28 +4,35 @@ import { fields } from '../core/maps'
 import { skins } from '../core/gear'
 import { btn, panel } from './screens'
 
-export function roomOptions(config: Selection, enabled: boolean) {
+export function roomOptions(config: Selection, enabled: boolean, friends = false) {
+  const join = `<div class="join-code"><input maxlength="6" inputmode="numeric" enterkeyhint="go" id="room-code" placeholder="6 位房间码" autocomplete="off" aria-label="房间码">
+    ${btn('join', '加入', 'go', 'secondary')}</div>`
   return panel(
-    '联机大厅',
+    friends ? '组队' : '联机大厅',
     `<div class="connect">
-    ${enabled ? '' : `<p class="unavailable">此版本未配置获批的联机服务器。可返回大厅进行人机对战和训练。</p>`}
+    ${enabled ? '' : `<p class="unavailable">这个版本还没有接上联机服务器。人机对战、搜打撤和训练都能正常玩。</p>`}
     <label>规则<select id="room-mode" aria-label="联机规则">${roomModes.map((k) => `<option value="${k}" ${config.mode === k ? 'selected' : ''}>${modes[k].title} · ${modes[k].size} 人</option>`).join('')}</select></label>
-    <label>战区<select id="room-map" aria-label="联机战区">${(config.mode === 'salvage'
+    <label>地图<select id="room-map" aria-label="联机地图">${(config.mode === 'salvage'
       ? fields.slice(4)
       : fields.slice(0, 3)
     )
       .map((f, i) => `<option value="${i}" ${config.map === i ? 'selected' : ''}>${f.name}</option>`)
       .join('')}</select></label>
     ${config.mode === 'salvage' ? '<label>难度<select id="room-difficulty" aria-label="撤离难度"><option value="0">安全区 · 保留物资</option><option value="1">警戒区 · 保险格</option><option value="2">高危区 · 保险格</option></select></label>' : ''}
-    <p>${config.mode === 'salvage' ? '快速匹配两人出发，货袋共享。一人撤出，全队入库。' : '快速匹配两人开局，剩余位置由电脑补齐。'}</p>
+    ${
+      friends
+        ? `<p>${config.mode === 'salvage' ? '货袋共享，一人撤出，全队入库。' : '好友进房间后由房主开局，空位由电脑补齐。'}</p>
+    ${btn('create', '创建房间', 'squad', 'primary')}<h3>好友已经开好房间？</h3>${join}`
+        : `<p>${config.mode === 'salvage' ? '快速匹配两人出发，货袋共享。一人撤出，全队入库。' : '快速匹配两人开局，剩余位置由电脑补齐。'}</p>
     <div class="room-buttons">${btn('find', '快速匹配', 'bolt', 'primary')}${btn('create', '创建房间', 'squad', 'secondary')}</div>
     ${config.mode === 'duel' ? '' : btn('full', '全员匹配 · 等齐 ' + modes[config.mode].size + ' 人', 'squad', 'secondary')}
     ${config.mode === 'duel' || config.mode === 'pairs' ? btn('rank', '排位匹配 · 手动瞄准开火', 'medal', 'secondary') + '<p>排位计入竞技分，关闭辅助瞄准和自动开火。</p>' : ''}
-    <div class="join-code"><input maxlength="6" inputmode="numeric" enterkeyhint="go" id="room-code" placeholder="6 位房间码" autocomplete="off" aria-label="房间码">
-    ${btn('join', '加入', 'go', 'secondary')}</div>
+    ${join}`
+    }
   </div>`,
     'home',
     'matchmaker',
+    'ONLINE',
   )
 }
 export function lobby(snapshot: Lobby, id: number) {
@@ -46,7 +53,7 @@ export function lobby(snapshot: Lobby, id: number) {
     need > 0
       ? '还差 ' + need + ' 人，满员自动开局'
       : online === size
-        ? '全员到齐，正在进入战区'
+        ? '全员到齐，正在进场'
         : '等待离线队员重连'
   const ready = members.every((m) => m.ready && m.online) && members.length > 1
   return panel(
@@ -70,6 +77,7 @@ export function lobby(snapshot: Lobby, id: number) {
   </div>`,
     'leave',
     'matchmaker',
+    'ONLINE',
   )
 }
 export function linking(message: string) {
@@ -78,5 +86,6 @@ export function linking(message: string) {
     `<div class="connect"><h3>${message}</h3>${btn('leave', '取消连接', 'back', 'secondary')}</div>`,
     'leave',
     'matchmaker',
+    'ONLINE',
   )
 }

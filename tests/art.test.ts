@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { stencils } from '../src/art/stencils'
-import { defaults, modes, type Mode } from '../src/core/arena'
+import { Arena, defaults, modes, type Mode } from '../src/core/arena'
 import { initial } from '../src/core/profile'
-import { home, locker, modesScreen } from '../src/ui/screens'
+import { home, locker, records, result, setup, signs } from '../src/ui/screens'
 import { commandCenter, depot } from '../src/ui/career'
 import { guns, optics } from '../src/core/gear'
 import { gunArt, sightArt } from '../src/ui/symbols'
@@ -17,7 +17,13 @@ test('each mode, weapon, sight, player and supply graphic resolves to one local 
   assert.equal(all.length, available.size)
   assert.doesNotMatch(data, /undefined|\bNaN\b|<script|<foreignObject|https?:\/\//i)
   const p = initial()
-  const screens = [modesScreen(defaults()), commandCenter(p), depot(p)]
+  const screens = [
+    setup(defaults(), p),
+    records(p),
+    result(new Arena(defaults()).state, 0, 0, 0, 0),
+    commandCenter(p),
+    depot(p),
+  ]
   screens.push(scopeMarkup, ...(Object.keys(symbols) as Icon[]).map(icon))
   for (const mode of Object.keys(modes) as Mode[]) screens.push(home(p, { ...defaults(), mode }))
   for (const tab of ['primary', 'secondary', 'optic', 'paint', 'skin'] as const)
@@ -33,19 +39,22 @@ test('the display lettering keeps an accessible title, mode name, direct actions
   const p = initial()
   for (const mode of Object.keys(modes) as Mode[]) {
     const page = home(p, { ...defaults(), mode })
-    assert.match(page, /h1 aria-label="风港行动"/)
-    assert.ok(page.includes(modes[mode].title))
+    assert.match(page, /h1 aria-label="土豆前线"/)
+    assert.ok(page.includes(signs[mode].short))
     for (const action of [
       'start',
-      'modes',
-      'maps',
-      'difficulty',
+      'mode-duel',
+      'mode-team',
+      'mode-salvage',
+      'mode-cup',
+      'mode-range',
       'wardrobe',
+      'loadout',
       'command',
       'guide',
       'settings',
       'online',
-      'loadout',
+      'friends',
       'records',
     ])
       assert.ok(page.includes('data-act="' + action + '"'), action)

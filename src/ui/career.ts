@@ -4,22 +4,22 @@ import { type State } from '../core/arena'
 import { gearShop, gunLabel, salvageGoods, skills, valueOf } from '../core/operations'
 import { chapters, contracts, upgrades, rankTitle, secured } from '../core/career'
 import { icon } from './icons'
-import { signalTower, supplyPrint } from './symbols'
+import { modeArt, supplyPrint } from './symbols'
 import { displayCode, type Device } from '../core/bindings'
 
 export function commandCenter(p: Profile) {
   const c = p.career,
     step = chapters[c.chapter]
   return panel(
-    '风港指挥部',
+    '指挥部',
     `<div class="operations">
     <section class="dispatch route-story">
-      ${signalTower()}
-      <div><b>航线故事　${Math.min(5, c.chapter + 1)} / 5</b><h3>${step?.title ?? '船队已返航'}</h3>
-      <p>${step?.body ?? '五段航线全部完成。你可以再次巡航，或加入联机小队。'}</p></div>
-      ${step ? btn('chapter', step.goal, 'go', 'primary') : btn('modes', '重新选择行动', 'go', 'primary')}
+      ${modeArt(step?.mode ?? 'team')}
+      <div><b>前线故事 ${Math.min(5, c.chapter + 1)} / 5</b><h3>${step?.title ?? '前线守住了'}</h3>
+      <p>${step?.body ?? '五段故事全部完成。去打排位，或者叫上朋友组队。'}</p></div>
+      ${step ? btn('chapter', step.goal, 'go', 'primary') : btn('mode-duel', '再打一场', 'go', 'primary')}
     </section>
-    <nav class="command-actions">${btn('warehouse', '仓库与工坊', 'box', 'secondary')}${btn('abilities', '特技', 'bolt', 'secondary')}${btn('records', '战绩', 'award', 'secondary')}${btn('daily', '每日挑战', 'flag', 'secondary')}</nav>
+    <nav class="command-actions">${btn('daily', '每日挑战', 'flag', 'secondary')}${btn('warehouse', '仓库与工坊', 'box', 'secondary')}${btn('abilities', '特技', 'bolt', 'secondary')}</nav>
     <h3>今日委托　<small>北京时间零点刷新</small></h3>
     ${contracts(c)
       .map(
@@ -31,6 +31,9 @@ export function commandCenter(p: Profile) {
       )
       .join('')}
     <p>竞技分 ${c.elo} · ${rankTitle(c.elo)}　/　撤离 ${c.exits} 次　/　夺冠 ${c.cups} 次</p></div>`,
+    'home',
+    '',
+    'COMMAND',
   )
 }
 export function depot(p: Profile) {
@@ -53,15 +56,19 @@ export function depot(p: Profile) {
    ${btn('salvage', '前往撤离区', 'go', 'primary')}
  </div>`,
     'command',
+    '',
+    'DEPOT',
   )
 }
 export function abilityPicker(p: Profile, d: Device) {
   return panel(
-    '特遣队装备',
+    '特技',
     `<div class="operations"><p>在特遣对决中，按 ${displayCode(d.keys.KeyF)} 或触屏技能键使用。联机时沿用所选特技。</p>
  <div class="grid skills-grid">${skills.map((skill, i) => `<button class="choice ${p.career.skill === i ? 'active' : ''}" data-act="skill-${i}">${icon((['bolt', 'aim', 'heart'] as const)[i])}<small>${skill.cd}s</small><b>${skill.name}</b><span>${skill.brief}</span></button>`).join('')}</div>
  ${btn('special', '前往特遣对决', 'go', 'primary')}</div>`,
     'command',
+    '',
+    'SKILLS',
   )
 }
 export function shop(s: State, id: number) {
@@ -87,7 +94,7 @@ export function summary(s: State) {
     return `<h3>${s.salvage.extracted ? '撤离成功' : '撤离失败'}　·　入库 ${items.length} 件</h3><p>${items.map((i) => salvageGoods[i].name).join(' · ') || '未能带回物资'}　/　估值 ${valueOf(items)} 券</p>`
   }
   if (s.cup)
-    return `<h3>${s.winner === 0 ? '夺得风港杯' : '止步' + ['八强', '四强', '决赛'][s.round - 1]}</h3>
+    return `<h3>${s.winner === 0 ? '夺冠' : '止步' + ['八强', '四强', '决赛'][s.round - 1]}</h3>
  <p>${s.cup.history.map((x, i) => ['八强', '四强', '决赛'][i] + ' · 对阵 ' + x[1]).join('　/　')}</p>`
   return ''
 }

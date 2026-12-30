@@ -16,7 +16,7 @@ import { clamp, flat, fwd, random, rayBox, wrap, type Point } from './math'
 import { fields, height, isSolid, obstacle, point, zoneInterval, zoneRadius, type Field } from './maps'
 import { guns, primary } from './gear'
 import { actor, eye, idle, move, magazine, type Actor, type Controls } from './physics'
-import { Navigator, sight } from './nav'
+import { Navigator, sight, outlook } from './nav'
 import { returnPoint } from './reinforcement'
 
 export const modes = {
@@ -46,12 +46,12 @@ export const modes = {
     note: '双方持续增援，率先拿下四十个击倒',
   },
   zone: {
-    title: '信标争夺',
+    title: '据点争夺',
     size: 10,
     team: 5,
     target: 150,
     seconds: 300,
-    note: '进入信标范围，独占区域积累分数',
+    note: '站进旗子的圈里，独占它来积累分数',
   },
   salvage: {
     title: '物资撤离',
@@ -67,12 +67,12 @@ export const modes = {
     team: 5,
     target: 5,
     seconds: 95,
-    note: '占领 A 或 B，安装或解除干扰器',
+    note: '占领 A 或 B，安装或拆除土豆包',
   },
   cup: { title: '八人淘汰杯', size: 2, team: 1, target: 3, seconds: 60, note: '单败淘汰，连续赢下三场决斗' },
   skills: { title: '特遣对决', size: 4, team: 2, target: 12, seconds: 210, note: '使用特技，先拿十二次击倒' },
   range: {
-    title: '海岸靶场',
+    title: '竹林靶场',
     size: 1,
     team: 1,
     target: 12,
@@ -133,7 +133,7 @@ export interface State {
   cup?: Bracket
   tactics?: Tactics
 }
-const botNames = ['甲板长', '疾风', '鲸落', '栖羽', '松子', '红隼', '浮光', '南星', '归潮', '阿橙']
+const botNames = ['薯条', '狼牙薯', '番茄酱', '土豆泥', '芋头', '松子', '玉米粒', '小葱', '红薯', '阿橙']
 const FFA = (mode: Mode) => mode === 'rush'
 export const roundBased = (mode: Mode) =>
   mode === 'duel' || mode === 'pairs' || mode === 'cup' || mode === 'breach'
@@ -236,6 +236,7 @@ export class Arena {
         const a = actor(i, '队员 ' + (i + 1), 0, false, this.field.spawns[i], o.weapon, o.skin)
         a.gear[1] = magazine(o.sidearm)
         a.armor = 30 + (o.upgrades?.[1] ?? 0) * 10
+        a.yaw = outlook(this.field, a)
         actors.push(a)
       }
       for (let k = 0; k < 4 + o.difficulty * 2; k++) {
@@ -268,6 +269,7 @@ export class Arena {
         human ? o.skin : (id % 5) + 1,
       )
       a.gear[1] = magazine(o.sidearm)
+      if (!training(o.mode)) a.yaw = outlook(this.field, a)
       actors.push(a)
       this.minds.push({
         target: -1,
@@ -345,6 +347,7 @@ export class Arena {
     const gun = roundBased(o.mode) ? this.bag[(round - 1) % this.bag.length] : o.weapon
     const fresh = actor(a.id, a.name, a.team, a.bot, spawn, gun, a.skin)
     fresh.gear[1] = magazine(o.sidearm)
+    if (!training(o.mode)) fresh.yaw = outlook(this.field, fresh)
     Object.assign(fresh, {
       kills: a.kills,
       deaths: a.deaths,

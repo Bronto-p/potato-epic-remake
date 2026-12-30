@@ -32,7 +32,7 @@ export class Sound {
     if (!ctx || !this.out || this.loading || this.musicGain) return
     this.loading = true
     try {
-      const response = await fetch('./harbor.mp3')
+      const response = await fetch('./lobby.mp3')
       if (!response.ok) return
       const buffer = await ctx.decodeAudioData(await response.arrayBuffer())
       const track = ctx.createBufferSource()

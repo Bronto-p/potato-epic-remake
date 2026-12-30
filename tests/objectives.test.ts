@@ -3,7 +3,16 @@ import test from 'node:test'
 import * as T from 'three'
 import { Arena, cameraActor, defaults, trace } from '../src/core/arena'
 import { eye } from '../src/core/physics'
-import { flagColor, fields, isSolid, point, zoneInterval, zoneRadius } from '../src/core/maps'
+import {
+  flagColor,
+  fields,
+  isSolid,
+  point,
+  standing,
+  stride,
+  zoneInterval,
+  zoneRadius,
+} from '../src/core/maps'
 import { flat, type Point } from '../src/core/math'
 import { Navigator, sight } from '../src/core/nav'
 import { newBomb } from '../src/core/operations'
@@ -12,7 +21,8 @@ import { clear } from '../src/art/blocks'
 
 function route(nav: Navigator, from: Point, to: Point) {
   let cursor = from,
-    meters = 0
+    meters = 0,
+    level = standing(nav.map, from.x, from.z)
   for (let i = 0; i < 80; i++) {
     if (flat(cursor, to) < 0.33) return meters
     const next = nav.next(cursor, to)
@@ -23,11 +33,12 @@ function route(nav: Navigator, from: Point, to: Point) {
         cursor.x + ((next.x - cursor.x) * j) / 10,
         cursor.z + ((next.z - cursor.z) * j) / 10,
       )
-      assert.equal(
-        isSolid(nav.map, [], sample),
-        false,
+      const floor = standing(nav.map, sample.x, sample.z)
+      assert.ok(
+        floor >= 0 && Math.abs(floor - level) <= stride,
         nav.map.name + JSON.stringify({ from, to, cursor, next }),
       )
+      level = floor
     }
     cursor = next
     meters += step
@@ -143,10 +154,10 @@ test('the active point, team colour, contested scoring and marker move together 
 test('only visible living squadmates have a signal, including when spectating', () => {
   const { state: s } = new Arena({ ...defaults(), mode: 'team', map: 0 }, 10)
   const [me, enemy, mate, , another] = s.actors
-  Object.assign(me, point(0, 7))
-  Object.assign(enemy, point(0.1, 6))
-  Object.assign(mate, point(0, 5.5))
-  Object.assign(another, point(0, -7))
+  Object.assign(me, point(0, 22))
+  Object.assign(enemy, point(0.1, 21))
+  Object.assign(mate, point(0, 20.5))
+  Object.assign(another, point(0, -22))
   assert.equal(showFriendly(s, me, me), false)
   assert.equal(showFriendly(s, me, enemy), false)
   assert.equal(showFriendly(s, me, mate), true)
@@ -164,7 +175,7 @@ test('only visible living squadmates have a signal, including when spectating', 
   for (const a of s.actors) if (a.team === 0 && a.id !== mate.id && a.id > 0) a.hp = 0
   cues.update(s, 0, 844, 390, new T.Vector2())
   assert.equal(scene.children[0].visible, false)
-  Object.assign(another, point(0.15, 6.5), { hp: 100 })
+  Object.assign(another, point(0.15, 21.5), { hp: 100 })
   cues.update(s, 0, 844, 390, new T.Vector2())
   assert.equal(scene.children[0].visible, true)
   const mesh = scene.children[0] as T.Mesh<T.BufferGeometry, T.ShaderMaterial>
@@ -187,6 +198,7 @@ test('expanded map paths stay on open ground for the battle and extraction objec
         const line = nav.trail(from, goal)
         assert.equal(line[0], from)
         assert.equal(line.at(-1), goal)
+        let level = standing(f, from.x, from.z)
         for (let j = 1; j < line.length; j++) {
           const first = line[j - 1],
             next = line[j]
@@ -196,7 +208,12 @@ test('expanded map paths stay on open ground for the battle and extraction objec
               first.x + ((next.x - first.x) * n) / steps,
               first.z + ((next.z - first.z) * n) / steps,
             )
-            assert.ok(!isSolid(f, [], p), f.name)
+            const floor = standing(f, p.x, p.z)
+            assert.ok(
+              floor >= 0 && Math.abs(floor - level) <= stride,
+              f.name + JSON.stringify({ from, goal, p }),
+            )
+            level = floor
           }
         }
         count++
@@ -230,21 +247,28 @@ test('the expanded map only tracks live, public goals and never routes to a comb
   assert.deepEqual(nav.trail(game.field.spawns[0], point(blocked.x, blocked.z)), [])
 })
 
-test('ground positions close to crates and silo lanes keep their trail', () => {
-  for (const [map, x, z] of [
-    [0, -12.96077, -1.97212],
-    [4, -21.03272, -5.57624],
-    [5, -11.75873, -24.81552],
-    [5, -21.01627, -20.55986],
-    [6, 19.67346, -22.98828],
-    [7, -19.70855, 18.22426],
-  ]) {
-    const f = fields[map]
-    const origin = point(x, z)
-    assert.equal(isSolid(f, [], origin), false)
+test('open ground right beside a crate always keeps its trail to every flag', () => {
+  let checked = 0
+  for (const f of fields) {
+    if (f.theme === 'range') continue
     const nav = new Navigator(f)
-    for (const goal of f.flags) assert.ok(nav.trail(origin, goal).length >= 2)
+    for (const b of f.blocks) {
+      if (b.kind !== 'crate' || b.y - b.h / 2 > 0.01) continue
+      for (const [i, j] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        const origin = point(b.x + i * (b.w / 2 + 0.42), b.z + j * (b.l / 2 + 0.42))
+        if (isSolid(f, [], origin)) continue
+        for (const goal of f.flags)
+          assert.ok(nav.trail(origin, goal).length >= 2, f.name + JSON.stringify(origin))
+        checked++
+      }
+    }
   }
+  assert.ok(checked > 60, String(checked))
 })
 
 test('Cedar Camp has a clear path between the glazed wall and the starting barrier', () => {

@@ -19,7 +19,7 @@ import { Connection, endpoint, RemoteMatch, savedSeat } from './platform/network
 import { type ClientMessage, type Lobby, type RoomMode, type Selection } from './core/protocol'
 import { roomOptions, lobby, linking } from './ui/online'
 import './ui/style.css'
-import './ui/harbor.css'
+import './ui/front.css'
 import { View } from './art/view'
 import { Arena, defaults, modes, tick, type Mode, type Options } from './core/arena'
 import { primary, secondaries } from './core/gear'
@@ -30,19 +30,21 @@ import {
   guide,
   home,
   locker,
-  mapsScreen,
-  modesScreen,
   pause,
   records,
   result,
   settings,
+  setup,
   type ArmTab,
+  type SettingTab,
 } from './ui/screens'
+import { loadFace } from './ui/identity'
 import { Sound } from './platform/sound'
 import { FlightSchool } from './core/academy'
 import { idle, type Controls } from './core/physics'
 
 performance.mark('windport-script')
+loadFace()
 if (isPhoneMock(location.pathname, location.search)) document.documentElement.classList.add('phone-mock')
 const canvas = document.querySelector<HTMLCanvasElement>('#scene')!
 const root = document.querySelector<HTMLElement>('#interface')!
@@ -92,7 +94,9 @@ function terminate() {
   reconnecting = false
   document.querySelector('.net-state')?.remove()
 }
-function roomForm() {
+let withFriends = false
+function roomForm(friends = false) {
+  withFriends = friends
   terminate()
   school = undefined
   active = null
@@ -100,7 +104,7 @@ function roomForm() {
   pad.suspend()
   view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
   const url = endpoint()
-  menu(roomOptions(selectedRoom, !!url))
+  menu(roomOptions(selectedRoom, !!url, friends))
   if (!url)
     root
       .querySelectorAll<HTMLButtonElement | HTMLInputElement | HTMLSelectElement>(
@@ -278,6 +282,15 @@ async function syncNow() {
   await toy.sync()
   notify(toy.cloud)
 }
+async function fullscreen() {
+  if (toy.modeSwitch) return layout('landscape')
+  try {
+    if (document.fullscreenElement) await document.exitFullscreen()
+    else await document.documentElement.requestFullscreen()
+  } catch {
+    notify('这个页面不支持全屏')
+  }
+}
 async function layout(orientation: string) {
   if (orientation !== 'landscape' && orientation !== 'portrait' && orientation !== 'auto') return
   try {
@@ -321,6 +334,7 @@ function backHome() {
   hud = null
   id = 0
   stage = 'home'
+  origin = 'home'
   progress.refresh()
   sound.menu(true)
   pad.suspend()
@@ -330,13 +344,25 @@ function backHome() {
   void toy.resume()
   if (toy.conflict) notify('云端存档待选择 · 请打开设置')
 }
+// The mode card opens this before a match. Every choice repaints it in place.
+function setupScreen() {
+  const again = !!root.querySelector('.setup')
+  const scroll = root.querySelector('.brief-card')?.scrollTop ?? 0
+  origin = 'setup'
+  menu(setup(choice, profile))
+  if (again) root.firstElementChild!.classList.add('settled')
+  root.querySelector('.brief-card')!.scrollTop = scroll
+}
+let origin: 'home' | 'setup' = 'home'
 function equipScreen() {
   const prevScroll = root.querySelector('.locker .content')?.scrollTop ?? 0
   const skin = tab === 'skin' ? sample : profile.skin
   const pattern = tab === 'paint' ? sample : profile.pattern
   const gun = tab === 'secondary' ? profile.sidearm : profile.weapon
   view.lobby(skin, gun, pattern, profile.optic, tab === 'skin' ? 'gear' : 'armory')
+  const again = !!root.querySelector('.locker')
   menu(locker(profile, tab, sample))
+  if (again) root.firstElementChild!.classList.add('settled')
   view.frameLobby()
   root.querySelector('.locker .content')!.scrollTop = prevScroll
 }
@@ -379,7 +405,7 @@ function togglePause() {
     pad.suspend()
     stage = 'pause'
     if (active instanceof RemoteMatch) active.neutral()
-    root.innerHTML = pause(active instanceof RemoteMatch)
+    root.innerHTML = pause(active.state, prefs, active instanceof RemoteMatch)
   } else if (stage === 'pause') {
     if (active instanceof RemoteMatch) active.drain()
     play()
@@ -394,9 +420,7 @@ function finish() {
   const player = id
   let extra = summary(s)
   if (school)
-    extra += school.complete
-      ? '<p>航校合格 · 五项实操全部完成</p>'
-      : '<p>航校实操　' + school.count + ' / 5</p>'
+    extra += school.complete ? '<p>教学完成 · 五项全部过关</p>' : '<p>教学 ' + school.count + ' / 5</p>'
   sound.menu(true)
   if (online) terminate()
   root.replaceChildren()
@@ -412,9 +436,10 @@ function finish() {
   })
 }
 let shownPrefs = { ...prefs }
+let settingTab: SettingTab = 'video'
 function settingsMenu() {
   shownPrefs = { ...prefs, input: device.input }
-  menu(settings(shownPrefs, active ? 'paused' : 'home', active?.state.options.ranked === true))
+  menu(settings(shownPrefs, active ? 'paused' : 'home', active?.state.options.ranked === true, settingTab))
 }
 function changeSetting(key: string) {
   // Actions refer to the visible setting. A different tab may have changed
@@ -649,13 +674,13 @@ function action(raw: string) {
     case 'special':
       choice.mode = 'skills'
       choice.map %= 3
-      backHome()
+      setupScreen()
       break
     case 'salvage':
       choice.mode = 'salvage'
       choice.map = 0
       choice.difficulty = 0
-      backHome()
+      setupScreen()
       break
     case 'buy':
       if (active instanceof RemoteMatch) socket?.post({ kind: 'buy', sku: n })
@@ -665,7 +690,8 @@ function action(raw: string) {
       hud?.toggleMap()
       break
     case 'online':
-      roomForm()
+    case 'friends':
+      roomForm(act === 'friends')
       break
     case 'join':
     case 'rank':
@@ -694,13 +720,15 @@ function action(raw: string) {
       }
       break
     case 'home':
+      if (root.querySelector('.locker') && origin === 'setup') {
+        view.lobby(profile.skin, profile.weapon, profile.pattern, profile.optic)
+        setupScreen()
+        break
+      }
+      backHome()
+      break
     case 'exit':
-      if (
-        act === 'exit' &&
-        active instanceof RemoteMatch &&
-        active.state.options.ranked &&
-        active.state.phase !== 'over'
-      ) {
+      if (active instanceof RemoteMatch && active.state.options.ranked && active.state.phase !== 'over') {
         void save((p) => {
           const change = applyRating(p.career, false)
           notify('主动退出排位 · 竞技分 ' + change)
@@ -725,36 +753,35 @@ function action(raw: string) {
       togglePause()
       break
     case 'paused':
+      if (!active) break
       stage = 'pause'
-      root.innerHTML = pause(active instanceof RemoteMatch)
-      break
-    case 'modes':
-      menu(modesScreen(choice))
+      root.innerHTML = pause(active.state, prefs, active instanceof RemoteMatch)
       break
     case 'mode':
-      if (arg in modes) choice.mode = arg as Mode
-      if (choice.mode !== 'salvage') choice.map %= 3
-      else choice.difficulty = 0
-      if (choice.mode === 'skills') {
-        menu(abilityPicker(profile, device))
-        break
+      if (arg in modes) {
+        const from = choice.mode
+        choice.mode = arg as Mode
+        if (choice.mode !== 'salvage') choice.map %= 3
+        else if (from !== 'salvage') {
+          choice.map = 0
+          choice.difficulty = 0
+        }
       }
-      backHome()
-      break
-    case 'maps':
-      if (choice.mode === 'range') menu(modesScreen(choice))
-      else menu(mapsScreen(choice))
+      setupScreen()
       break
     case 'map':
-      choice.map = n
-      backHome()
+      if (choice.mode !== 'range') choice.map = n
+      setupScreen()
       break
     case 'difficulty':
-      if (choice.mode === 'range') menu(guide(device, profile.career.trained))
-      else {
-        choice.difficulty = (choice.difficulty + 1) % 3
-        backHome()
-      }
+      choice.difficulty = n
+      setupScreen()
+      break
+    case 'pickskill':
+      menuEdit(() => {
+        profile.career.skill = n
+        setupScreen()
+      })
       break
     case 'loadout':
       tab = 'primary'
@@ -796,7 +823,11 @@ function action(raw: string) {
       })
       break
     case 'settings':
+      if (arg) settingTab = arg as SettingTab
       settingsMenu()
+      break
+    case 'fullscreen':
+      void fullscreen()
       break
     case 'set':
       changeSetting(arg)
@@ -861,7 +892,7 @@ root.addEventListener('change', (ev) => {
   }
   if (select instanceof HTMLSelectElement && select.id === 'room-mode') {
     selectedRoom = { mode: select.value as RoomMode, map: 0 }
-    menu(roomOptions(selectedRoom, !!endpoint()))
+    menu(roomOptions(selectedRoom, !!endpoint(), withFriends))
   } else if (select instanceof HTMLInputElement) {
     const key = select.dataset.pref
     if (
@@ -939,7 +970,12 @@ window.addEventListener('keydown', (e) => {
     return
   }
   if (e.code === 'Escape' && stage === 'menu') action(active ? 'paused' : socket ? 'leave' : 'home')
-  else if (e.code === 'Enter' && stage === 'home' && !(e.target instanceof HTMLButtonElement)) start()
+  else if (
+    e.code === 'Enter' &&
+    (stage === 'home' || root.querySelector('.setup')) &&
+    !(e.target instanceof HTMLButtonElement)
+  )
+    start()
 })
 function park() {
   if (stage === 'match') togglePause()
@@ -979,6 +1015,8 @@ canvas.addEventListener('webglcontextlost', (e) => {
 })
 canvas.addEventListener('webglcontextrestored', resize)
 function frame(now: number) {
+  // Booked first, so one bad frame is only one bad frame.
+  requestAnimationFrame(frame)
   const elapsed = Math.max(0, (now - last) / 1000)
   last = now
   const g = active
@@ -1029,8 +1067,9 @@ function frame(now: number) {
     performance.mark('windport-interactive')
     requestAnimationFrame(() => performance.mark('windport-next-tick'))
   }
-  requestAnimationFrame(frame)
 }
+// Lets the preview page in dev/ jump to the end of a match.
+if (import.meta.env?.DEV) Object.assign(window, { match: () => active })
 backHome()
 connectToy(toy)
 const seat = savedSeat()

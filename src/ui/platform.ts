@@ -26,6 +26,8 @@ export function syncScreen(p: Profile, t: Toy, canChange: boolean, back: string)
  ${t.modeSwitch ? `<div class="room-buttons">${btn('layout-portrait', '竖屏', undefined, 'secondary')}${btn('layout-landscape', '横屏', undefined, 'secondary')}${btn('layout-auto', '跟随系统', undefined, 'secondary')}</div>` : '<p>横竖屏和沉浸切换由哔哩哔哩 App 提供。</p>'}
  </div>`,
     back,
+    '',
+    'ACCOUNT',
   )
 }
 function fmt(board: number, v: number) {
@@ -45,6 +47,8 @@ export function leaderboard(p: Profile, t: Toy, board: number) {
   ${t.leaderboard ? btn('refresh-' + board, '刷新榜单', 'reload', 'secondary') : ''}
   </div>`,
     'records',
+    '',
+    'RANKING',
   )
 }
 export function rankRows(board: number, ranking: Listing) {

@@ -230,8 +230,8 @@ test('result leads with the local score and the strongest opponent in free-for-a
   const { state } = new Arena({ ...defaults(), mode: 'rush' }, 6)
   state.scores = [3, 12, 9, 6, 11, 2]
   state.winner = 1
-  assert.match(result(state, 1, 1000, 12, 45, true), /<strong>12 : 11<\/strong>/)
-  assert.match(result(state, 0, 600, 10, 15, true), /<strong>3 : 12<\/strong>/)
+  assert.match(result(state, 1, 1000, 12, 45, true), /<strong>12:11<\/strong>/)
+  assert.match(result(state, 0, 600, 10, 15, true), /<strong>3:12<\/strong>/)
 })
 
 test('a full 5v5 queue cannot be forced to launch early, or mixed with fast-start players', () => {
