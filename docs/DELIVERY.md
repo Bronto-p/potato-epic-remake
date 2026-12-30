@@ -8,7 +8,7 @@
 
 | 项目 | 结果 |
 | --- | --- |
-| Toy 包 | [potato-epic-remake-toy.zip](../release/potato-epic-remake-toy.zip)，1,819,413 字节，解压 2,480,481 字节 |
+| Toy 包 | [potato-epic-remake-toy.zip](../release/potato-epic-remake-toy.zip)，1,819,501 字节，解压 2,480,711 字节 |
 | 校验 | [SHA256SUMS](../release/SHA256SUMS)，打包时解包逐字节核对 |
 | 内容 | index.html（内含脚本、样式和图标）、lobby.mp3、art/ 下 36 张自制 webp、Three.js 许可 |
 
@@ -22,7 +22,7 @@
 
 ## 验证
 
-- 106 项测试、类型检查和构建通过。
+- 107 项测试、类型检查和构建通过。
 - 十个模式用键盘事件从大厅打到结算，四种窗口尺寸同时运行，页面没有报错。
 - 两个窗口连本机服务打完一场单挑，双方比分一致，房间随后回收。
 

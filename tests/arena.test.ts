@@ -88,8 +88,9 @@ test('practice supports visible aiming, target hits and complete settlement', ()
   const game = new Arena({ ...defaults(), mode: 'range' })
   const state = game.state
   for (let i = 0; i < 6000 && state.phase !== 'over'; i++) {
-    const target = state.actors[3]
-    const aim = idle(Math.atan2(target.x, 10), -0.015)
+    const me = state.actors[0]
+    const target = state.actors.slice(1).sort((a, b) => b.hp - a.hp || b.z - a.z)[0]
+    const aim = idle(Math.atan2(target.x - me.x, me.z - target.z), -0.015)
     aim.fire = target.hp > 0
     frames(game, 1, aim)
   }
@@ -104,6 +105,24 @@ test('practice supports visible aiming, target hits and complete settlement', ()
   assert.equal(p.credits, balance - 90)
   assert.ok(!unlock(p, 'skin', 5))
   assert.deepEqual(unpack(JSON.stringify(p)), p)
+})
+test('a fallen target returns on another free mark, so a fixed aim cannot clear the range', () => {
+  const game = new Arena({ ...defaults(), mode: 'range' })
+  const state = game.state
+  const seen = new Set<string>()
+  const aim = idle(0, -0.015)
+  aim.fire = true
+  for (let i = 0; i < 7600 && state.phase !== 'over'; i++) {
+    frames(game, 1, aim)
+    const up = state.actors.slice(1).filter((a) => a.hp > 0)
+    for (const a of up) {
+      seen.add(a.id + ':' + a.z)
+      assert.ok(!isSolid(game.field, [], a))
+      assert.ok(up.every((b) => a === b || Math.hypot(a.x - b.x, a.z - b.z) > 0.8))
+    }
+  }
+  assert.ok(seen.size > 5)
+  assert.ok(state.scores[0] < 12)
 })
 test('local profile handles broken and stale saves', () => {
   assert.equal(unpack('{'), null)
