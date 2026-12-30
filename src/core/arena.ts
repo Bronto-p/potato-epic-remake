@@ -72,7 +72,7 @@ export const modes = {
   cup: { title: '八人淘汰杯', size: 2, team: 1, target: 3, seconds: 60, note: '单败淘汰，连续赢下三场决斗' },
   skills: { title: '特遣对决', size: 4, team: 2, target: 12, seconds: 210, note: '使用特技，先拿十二次击倒' },
   range: {
-    title: '竹林靶场',
+    title: '移动靶训练',
     size: 1,
     team: 1,
     target: 12,
@@ -138,6 +138,18 @@ const FFA = (mode: Mode) => mode === 'rush'
 export const roundBased = (mode: Mode) =>
   mode === 'duel' || mode === 'pairs' || mode === 'cup' || mode === 'breach'
 export const training = (mode: Mode) => mode === 'range'
+// Range targets start on the first five marks. A fallen one returns on a mark nobody holds.
+const marks = [
+  [-10, -13],
+  [-5, -3],
+  [0, 7],
+  [5, -3],
+  [10, -13],
+  [-6, 2],
+  [6, 2],
+  [-3, -16],
+  [3.5, -10],
+].map(([x, z]) => point(x, z))
 export const RULE_HZ = 60
 export const tick = 1 / RULE_HZ
 export function spreadScore(state: State, who: number) {
@@ -198,6 +210,7 @@ export class Arena {
   events: GameEvent[] = []
   private rng: () => number
   private nav: Navigator
+  private held = [0, 1, 2, 3, 4]
   private minds: Brain[] = []
   private bag: number[]
   constructor(opts: Options = defaults(), players = 1) {
@@ -289,10 +302,7 @@ export class Arena {
     }
     if (training(o.mode)) {
       this.state.time = 1
-      for (let k = 0; k < 5; k++)
-        actors.push(
-          actor(k + 1, '靶标 ' + (k + 1), 1, true, point((k - 2) * 5, 7 - Math.abs(k - 2) * 10), 0, 0),
-        )
+      for (let k = 0; k < 5; k++) actors.push(actor(k + 1, '靶标 ' + (k + 1), 1, true, marks[k], 0, 0))
     }
   }
   private shopPhase() {
@@ -337,10 +347,15 @@ export class Arena {
     }
     return spots[(id % 2) * 5 + Math.floor(id / 2)]
   }
+  private popup(id: number) {
+    const open = marks.map((_, k) => k).filter((k) => !this.held.includes(k))
+    this.held[id - 1] = open[Math.floor(this.rng() * open.length)]
+    return marks[this.held[id - 1]]
+  }
   private reset(a: Actor, newRound: boolean) {
     const { options: o, round } = this.state
     const spawn = training(o.mode)
-      ? point((a.id - 3) * 5, 7 - Math.abs(a.id - 3) * 10)
+      ? this.popup(a.id)
       : newRound
         ? this.spawn(a.id)
         : returnPoint(this.field, this.state.broken, this.state.actors, a, FFA(o.mode))
@@ -692,7 +707,7 @@ export class Arena {
         continue
       }
       if (a.bot && training(mode)) {
-        a.x = (a.id - 3) * 5 + Math.sin(s.elapsed * 1.9 + a.id) * 1.42
+        a.x = marks[this.held[a.id - 1]].x + Math.sin(s.elapsed * 1.9 + a.id) * 1.42
         continue
       }
       const input = a.bot ? this.bot(a, dt) : (inputs.get(a.id) ?? idle(a.yaw, a.pitch))
