@@ -18,6 +18,7 @@ export interface Field {
   blocks: Block[]
   spawns: Point[]
   flags: Point[]
+  sites?: [Point, Point]
 }
 export const point = (x: number, z: number, y = 0): Point => ({ x, y, z })
 export function block(
@@ -35,6 +36,13 @@ export function block(
 export const radius = 0.36
 export const height = 1.87
 export const viewHeight = 1.57
+export const zoneRadius = 4.2
+export const zoneInterval = 40
+export function flagColor(occupier: number, team: number) {
+  if (occupier === -2) return 0xf78818
+  if (occupier === -1) return 0xffc235
+  return occupier === team ? 0x408dff : 0xff4830
+}
 
 function make(theme: Theme, name: string, title: string, width = 38, length = 46): Field {
   const spawns: Point[] = []
@@ -50,7 +58,7 @@ function make(theme: Theme, name: string, title: string, width = 38, length = 46
     length,
     spawns,
     blocks: [],
-    flags: [point(0, 0), point(-10, 3), point(10, -3)],
+    flags: [point(0, 0), point(-10.5, 1.5), point(10.5, -1.5)],
   }
 }
 function mirror(field: Field, ...blocks: Block[]) {
@@ -66,13 +74,17 @@ function mirror(field: Field, ...blocks: Block[]) {
 }
 function port() {
   const f = make('port', '十七码头', '晴昼 · 货运栈桥')
-  f.blocks.push(block('crate', 0, 0, 2.35, 2.22, 2.35))
+  f.sites = [point(-10.5, -3.5), point(10.5, -3.5)]
   mirror(
     f,
+    // Stagger the centre stacks so they shield the openings from spawn but
+    // leave a cross-aisle at the flag and space to walk around both ends.
+    block('crate', 0.8, 3.55, 3.35, 2.22, 1.86),
     block('cargo', -10, 13, 7.6, 3.1, 3.2, 0),
     block('crate', -4.8, 12.7, 1.9, 1.9, 1.9),
     block('crate', -5.1, 10.8, 1.7, 0.94, 1.7),
     block('barrier', 2, 13.8, 4.8, 1.1, 0.86, 1),
+    block('crate', 6.05, 14.95, 2.25, 2.13, 1.62),
     block('cargo', 11, 9, 3.2, 3, 8, 2),
     block('crate', 13.5, 11, 1.85, 1.8, 1.85),
     block('drum', 13.4, 9.2, 0.94, 1.24, 0.94),
@@ -83,7 +95,7 @@ function port() {
     block('crate', -7.2, 6.9, 1.85, 1, 1.85),
     block('barrier', -1.8, 6.8, 3.6, 1.04, 0.8),
     block('silo', 15.8, 17.5, 2.6, 4.6, 2.6),
-    block('crate', 2.4, 2.2, 1.95, 2, 1.95),
+    block('crate', 3.12, 3.93, 1.26, 1, 1.26),
     block('crate', 7.55, 1.7, 1.84, 0.94, 1.84),
     block('drum', 12, 1.5, 1, 1.25, 1, 2),
   )
@@ -91,8 +103,11 @@ function port() {
 }
 function mesa() {
   const f = make('mesa', '红沙驿站', '黄昏 · 砂岩采场', 42, 48)
+  f.flags = [point(0, 0), point(-9.5, 0.5), point(9.5, -0.5)]
+  f.sites = [point(-9.5, -3.5), point(6.5, -4.5)]
   mirror(
     f,
+    block('crate', -0.42, 4.78, 2.71, 2.08, 1.57),
     block('wall', -4.5, 14, 8, 1, 0.8),
     block('glass', -4.5, 14, 8, 1.65, 0.2, 0, 1),
     block('bunker', 13, 15, 6.6, 4.35, 5.2),
@@ -115,7 +130,8 @@ function mesa() {
 }
 function ice() {
   const f = make('ice', '蓝冰雷达站', '极夜 · 中继阵列', 40, 50)
-  f.blocks.push(block('crate', -0.1, -1.96, 2.1, 2.23, 1.96))
+  f.flags = [point(0, 0), point(-9.5, -0.5), point(9.5, 0.5)]
+  f.sites = [point(-8.5, -5.5), point(7.5, -1.5)]
   mirror(
     f,
     block('bunker', -10, 14.2, 6.5, 4.4, 5.7),
@@ -126,14 +142,15 @@ function ice() {
     block('drum', -16, 18, 1, 1.3, 1),
     block('wall', 15, 9.6, 6.5, 0.82, 0.7),
     block('glass', 15, 9.6, 6.5, 1.8, 0.2, 0, 0.82),
-    block('silo', -5, 3, 3.8, 4.5, 3.8),
-    block('silo', -9.2, 3, 3.8, 5.5, 3.8),
-    block('crate', -12.2, 2.7, 1.9, 1.8, 1.9),
-    block('barrier', -9, 6.7, 4.5, 1, 0.85),
+    block('silo', -5, 4.95, 3.6, 4.5, 3.6),
+    block('silo', -10.25, 4.95, 3.8, 5.5, 3.8),
+    block('crate', -13.4, 4.75, 1.9, 1.8, 1.9),
+    block('barrier', -10.6, 9.15, 3.3, 1, 0.85),
     block('cargo', -16.4, 1, 3.15, 3, 7.2, 0),
     block('crate', 2.2, 5.5, 1.8, 2, 1.8),
     block('crate', 0.32, 5.45, 1.8, 0.92, 1.8),
-    block('step', -1.1, 0, 1.7, 0.68, 2),
+    block('crate', -0.16, 3.19, 2.1, 2.23, 1.96),
+    block('step', -10.25, 7.49, 1.7, 0.68, 1.22),
   )
   return f
 }

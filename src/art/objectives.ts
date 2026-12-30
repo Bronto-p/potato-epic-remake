@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { Blocks, group, label, unlit, clear, modelMat } from './blocks'
 import { type State } from '../core/arena'
-import { salvageGoods } from '../core/operations'
+import { salvageGoods, siteRadius, exitRadius } from '../core/operations'
 import { type Point, TAU } from '../core/math'
 
 const teal = 0x51f7cf,
@@ -69,14 +69,14 @@ export class Objectives {
         this.items.push(crate)
       }
       for (const p of s.salvage.exits) {
-        const mark = beacon(this.root, p, 3.35, teal)
+        const mark = beacon(this.root, p, exitRadius, teal)
         label(mark.marker, 'EXIT', 0, 0.36, 0, 1.6, 0.63, '#9affdf', '#103e41')
         this.flags.push(mark)
       }
     }
     if (s.bomb) {
       for (let j = 0; j < 2; j++) {
-        const marker = beacon(this.root, s.bomb.sites[j], 3.1, j === 0 ? orange : teal)
+        const marker = beacon(this.root, s.bomb.sites[j], siteRadius, j === 0 ? orange : teal)
         label(
           marker.marker,
           j === 0 ? 'A' : 'B',
