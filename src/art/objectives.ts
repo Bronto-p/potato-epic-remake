@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { Blocks, group, label, unlit, clear, modelMat } from './blocks'
+import { Blocks, group, label, unlit, clear, furMat, modelMat } from './blocks'
 import { type State } from '../core/arena'
 import { salvageGoods, siteRadius, exitRadius } from '../core/operations'
 import { type Point, TAU } from '../core/math'
@@ -29,6 +29,80 @@ function beacon(parent: T.Group, p: Point, rad: number, color: number) {
   b.mesh(marker, unlit, false)
   return { g, marker }
 }
+// A plank chest with iron corners. The lid seam glows in the colour of what is inside.
+function chest(parent: T.Group, color: number) {
+  const wood = new Blocks(),
+    iron = new Blocks(),
+    glow = new Blocks()
+  const planks = [0x8d6236, 0x7c5530, 0x966b3d]
+  for (let k = 0; k < 3; k++) {
+    wood.box(0, 0.125 + k * 0.15, 0, 1.04, 0.146, 0.7, planks[k])
+    wood.box(0, 0.62, (k - 1) * 0.234, 1.04, 0.13, 0.23, planks[2 - k])
+  }
+  wood.box(0, 0.7, 0, 1.04, 0.05, 0.47, planks[1])
+  glow.box(0, 0.527, 0, 1.0, 0.045, 0.67, color)
+  for (const x of [-0.47, 0.47]) {
+    iron.box(x, 0.3, 0, 0.14, 0.46, 0.76, 0x3d444c)
+    iron.box(x, 0.635, 0, 0.14, 0.15, 0.76, 0x464e57)
+    iron.box(x, 0.715, 0, 0.14, 0.055, 0.51, 0x525b65)
+    for (const z of [-0.385, 0.385])
+      for (const y of [0.16, 0.42]) iron.box(x, y, z, 0.05, 0.05, 0.03, 0xaab3ba)
+  }
+  for (const z of [-0.375, 0.375]) {
+    iron.box(0, 0.525, z, 0.2, 0.25, 0.06, 0xc9a24a)
+    glow.box(0, 0.5, z * 1.08, 0.07, 0.09, 0.03, color)
+  }
+  wood.mesh(parent, furMat)
+  iron.mesh(parent, modelMat)
+  glow.mesh(parent, unlit, false)
+}
+const beamShape = new T.CylinderGeometry(0.16, 0.24, 2.6, 16, 1, true).translate(0, 1.3, 0)
+const beamMat = (color: number) =>
+  new T.ShaderMaterial({
+    uniforms: { tint: { value: new T.Color(color) } },
+    transparent: true,
+    depthWrite: false,
+    side: T.DoubleSide,
+    blending: T.AdditiveBlending,
+    // Bright in the middle, gone at the rim, thinning out with height.
+    vertexShader: `varying float h;
+      varying float rim;
+      void main(){
+        h=uv.y;
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        vec3 n=normalize(normalMatrix*vec3(position.x,0.,position.z));
+        rim=abs(dot(n,normalize(vec3(p.x,0.,p.z))));
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: `varying float h;
+      varying float rim;
+      uniform vec3 tint;
+      void main(){gl_FragColor=vec4(tint*.2*pow(rim,2.2)*pow(1.-h,2.2),1.);}`,
+  })
+// 土豆包: a burlap sack of potatoes with a fuse box strapped on.
+function sack(parent: T.Group) {
+  const cloth = new Blocks(),
+    kit = new Blocks(),
+    lamp = new Blocks()
+  cloth.box(0, 0.05, 0, 0.6, 0.1, 0.5, 0xa98350)
+  cloth.box(0, 0.21, 0, 0.68, 0.24, 0.57, 0xb99160)
+  cloth.box(0, 0.4, 0, 0.58, 0.16, 0.48, 0xc39c69)
+  cloth.box(0, 0.52, 0, 0.5, 0.08, 0.4, 0xa98350)
+  for (const [x, z, h, r, c] of [
+    [-0.13, -0.08, 0.6, 0.2, 0xc99a4e],
+    [0.1, -0.05, 0.63, 0.22, 0xb98540],
+    [-0.02, 0.1, 0.59, 0.19, 0xd3a75c],
+  ])
+    cloth.box(x, h, z, r, 0.15, r * 0.8, c, x * 3)
+  kit.box(0, 0.24, 0, 0.71, 0.07, 0.6, 0x2a2d33)
+  kit.box(0, 0.26, 0.31, 0.3, 0.21, 0.09, 0x33373f)
+  kit.box(0.19, 0.55, 0.26, 0.035, 0.5, 0.035, 0x8a9298)
+  lamp.box(0, 0.285, 0.36, 0.2, 0.08, 0.02, 0xff4b2e)
+  lamp.box(0.19, 0.82, 0.26, 0.07, 0.07, 0.07, 0xff4b2e)
+  cloth.mesh(parent, furMat)
+  kit.mesh(parent, modelMat)
+  lamp.mesh(parent, unlit, false)
+}
 export class Objectives {
   root: T.Group
   private items: T.Group[] = []
@@ -47,25 +121,13 @@ export class Objectives {
     if (s.salvage) {
       for (const item of s.salvage.caches) {
         const crate = group(this.root, item.x, 0, item.z)
-        const b = new Blocks(),
-          u = new Blocks()
         const c = salvageGoods[item.item].color
-        b.box(0, 0.34, 0, 1.09, 0.56, 0.8, 0x263b4f)
-        b.box(0, 0.321, 0, 1.11, 0.37, 0.832, 0x455260)
-        b.box(0, 0.673, 0, 1.14, 0.148, 0.846, c)
-        b.box(0, 0.774, 0, 0.79, 0.075, 0.591, 0x1e343f)
-        for (const side of [-1, 1]) {
-          for (const k of [-1, 1]) {
-            b.box(k * 0.48, 0.36, side * 0.39, 0.133, 0.645, 0.121, 0x142733)
-            b.box(k * 0.421, 0.432, side * 0.45, 0.146, 0.218, 0.045, 0x849495)
-          }
-          u.box(0, 0.364, side * 0.43, 0.354, 0.108, 0.055, c)
-          u.box(side * 0.395, 1.08, 0, 0.063, 0.068, 0.063, c)
-        }
-        b.mesh(crate, modelMat)
-        u.mesh(crate, unlit, false)
+        chest(crate, c)
         const indicator = group(crate, 0, 1.38, 0)
-        new Blocks().box(0, 0, 0, 0.252, 0.252, 0.252, c, 0, 0, Math.PI / 4).mesh(indicator, unlit, false)
+        new Blocks().box(0, 0, 0, 0.2, 0.2, 0.2, c, 0, 0, Math.PI / 4).mesh(indicator, unlit, false)
+        const beam = new T.Mesh(beamShape, beamMat(c))
+        beam.position.y = 0.7
+        crate.add(beam)
         this.items.push(crate)
       }
       for (const p of s.salvage.exits) {
@@ -91,12 +153,7 @@ export class Objectives {
         this.flags.push(marker)
       }
       this.device = group(this.root)
-      new Blocks()
-        .box(0, 0.193, 0, 0.49, 0.369, 0.366, 0x202c3e)
-        .box(0, 0.27, 0, 0.52, 0.125, 0.395, 0xf18d30)
-        .box(0.16, 0.496, -0.077, 0.04, 0.443, 0.04, 0x48575f)
-        .mesh(this.device)
-      new Blocks().box(0, 0.39, 0, 0.251, 0.062, 0.222, 0xff5336).mesh(this.device, unlit, false)
+      sack(this.device)
     }
     if (s.tactics) {
       for (const a of s.actors) {
@@ -128,7 +185,7 @@ export class Objectives {
     if (s.salvage)
       for (const [i, m] of this.items.entries()) {
         m.visible = !s.salvage.caches[i].open
-        const marker = m.children[2]
+        const marker = m.children[3]
         marker.rotation.y = t * 1.4
         marker.position.y = 1.29 + 0.084 * Math.sin(t * 3 + i)
       }

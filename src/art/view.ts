@@ -129,7 +129,7 @@ export class View {
     this.slow = this.avg > 0.021 ? this.slow + dt : 0
     this.fast = this.avg < 0.0179 ? this.fast + dt : 0
     if (this.slow > 1.05 || this.fast > 4.5) {
-      const desired = clamp(this.scale + (this.slow > 0 ? -0.18 : 0.1), 0.81, 1.65)
+      const desired = clamp(this.scale + (this.slow > 0 ? -0.18 : 0.1), 0.62, 1.65)
       if (this.scale !== desired) {
         this.scale = desired
         this.resize()

@@ -1015,6 +1015,8 @@ canvas.addEventListener('webglcontextlost', (e) => {
 })
 canvas.addEventListener('webglcontextrestored', resize)
 function frame(now: number) {
+  // Booked first, so one bad frame is only one bad frame.
+  requestAnimationFrame(frame)
   const elapsed = Math.max(0, (now - last) / 1000)
   last = now
   const g = active
@@ -1065,7 +1067,6 @@ function frame(now: number) {
     performance.mark('windport-interactive')
     requestAnimationFrame(() => performance.mark('windport-next-tick'))
   }
-  requestAnimationFrame(frame)
 }
 // Lets the preview page in dev/ jump to the end of a match.
 if (import.meta.env?.DEV) Object.assign(window, { match: () => active })

@@ -465,9 +465,13 @@ button.face {
   background: repeating-linear-gradient(115deg, #fff0 0 9px, #fff1 9px 11px), var(--deep);
 }
 .card.wide .face {
-  padding-block: 0;
+  padding: 0 0 0 calc(var(--u) * 15);
   gap: 2px;
   flex: 1;
+}
+/* The two shorter rows have no room for a third line. */
+.card:not(.duel, .yellow) > .face > span:not(.tag) {
+  display: none;
 }
 .card.wide .face strong {
   font-size: 1.45em;
@@ -489,7 +493,7 @@ button.face {
   margin: 0 calc(var(--u) * -4) calc(var(--u) * -14) 0;
 }
 .fan .gun-art {
-  width: calc(var(--u) * 88);
+  width: calc(var(--u) * 78);
   margin: auto;
   filter: drop-shadow(0 0 1px #fff8);
 }
@@ -680,7 +684,9 @@ button.face {
     grid-template-columns: repeat(2, 1fr);
     gap: 8px;
     transform: none;
-    grid-template-rows: calc(var(--u) * 134) calc(var(--u) * 106) calc(var(--u) * 106) 44px calc(var(--u) * 52);
+    grid-template-rows: calc(var(--u) * 134) calc(var(--u) * 106) calc(var(--u) * 106) 44px calc(
+        var(--u) * 52
+      );
   }
   .home .hub .duel {
     grid-column: span 2;
@@ -696,9 +702,6 @@ button.face {
   }
   .home .face > span {
     display: none;
-  }
-  .home .duel .face > span {
-    display: block;
   }
   .home .foot {
     height: calc(var(--u) * 32);
@@ -1177,10 +1180,9 @@ kbd {
 }
 .setup {
   display: grid;
-  grid-template: 'head head head' auto 'tabs stage brief' minmax(0, 1fr) 'tabs go go' auto / 9.6rem minmax(
-      0,
-      1fr
-    ) minmax(19rem, 30%);
+  grid-template:
+    'head head head' auto 'tabs stage brief' minmax(0, 1fr) 'tabs go go' auto / 9.6rem minmax(0, 1fr)
+    minmax(19rem, 30%);
   gap: 0.95rem;
   padding: clamp(12px, 3.6vmin, 40px) clamp(14px, 4.6vmin, 60px);
   align-items: stretch;
@@ -1741,7 +1743,7 @@ kbd {
   background: var(--accent);
 }
 .tile.locked .hero-art {
-  filter: brightness(0.55) saturate(0.6);
+  filter: brightness(0.86) saturate(0.85);
 }
 .locker-main footer {
   grid-area: foot;
@@ -2173,10 +2175,9 @@ kbd {
 }
 .end .content {
   display: grid;
-  grid-template: 'me rating rival' minmax(0, 1fr) 'stats stats stats' auto 'team team team' auto / 1fr minmax(
-      17rem,
-      24rem
-    ) 1fr;
+  grid-template:
+    'me rating rival' minmax(0, 1fr) 'stats stats stats' auto 'team team team' auto / 1fr minmax(17rem, 24rem)
+    1fr;
   gap: 0.8rem 1.4rem;
   padding: 0;
   overflow-y: auto;
@@ -2395,10 +2396,9 @@ kbd {
 }
 @media (max-width: 600px), (max-aspect-ratio: 1/1) {
   .end .content {
-    grid-template: 'me rival' minmax(
-        8rem,
-        15rem
-      ) 'rating rating' auto 'stats stats' auto 'team team' auto / 1fr 1fr;
+    grid-template:
+      'me rival' minmax(8rem, 15rem)
+      'rating rating' auto 'stats stats' auto 'team team' auto / 1fr 1fr;
     align-content: start;
     gap: 0.7rem;
   }
@@ -3171,5 +3171,20 @@ kbd {
   }
   .keys #feed {
     top: calc(var(--gap) + 7rem);
+  }
+}
+.hud:has(#life[style*='(0)']) #reticle {
+  opacity: 0;
+}
+.card:not(.duel, .wide) > .face {
+  position: absolute;
+  inset: 0 0 auto;
+}
+@media (min-aspect-ratio: 1/1) {
+  #versus .half:is(.n3, .n4, .n5) {
+    padding-bottom: 9%;
+  }
+  #versus .half:is(.n3, .n4, .n5) figure {
+    height: 52%;
   }
 }
