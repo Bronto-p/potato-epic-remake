@@ -13,7 +13,7 @@ import {
   type Tactics,
 } from './operations'
 import { clamp, flat, fwd, random, rayBox, wrap, type Point } from './math'
-import { fields, height, isSolid, obstacle, point, type Field } from './maps'
+import { fields, height, isSolid, obstacle, point, zoneInterval, zoneRadius, type Field } from './maps'
 import { guns, primary } from './gear'
 import { actor, eye, idle, move, magazine, type Actor, type Controls } from './physics'
 import { Navigator, sight } from './nav'
@@ -637,9 +637,10 @@ export class Arena {
       return
     }
     if (mode === 'zone') {
-      s.flag = Math.floor(s.elapsed / 40) % this.field.flags.length
+      s.flag = Math.floor(s.elapsed / zoneInterval) % this.field.flags.length
       const teams = new Set<number>()
-      for (const a of s.actors) if (a.hp > 0 && flat(a, this.field.flags[s.flag]) < 4.2) teams.add(a.team)
+      for (const a of s.actors)
+        if (a.hp > 0 && flat(a, this.field.flags[s.flag]) < zoneRadius) teams.add(a.team)
       s.occupier = teams.size === 0 ? -1 : teams.size === 1 ? [...teams][0] : -2
       if (s.occupier >= 0) s.scores[s.occupier] += dt * 1.8
     }

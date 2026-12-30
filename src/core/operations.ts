@@ -132,7 +132,7 @@ export function valueOf(items: number[]) {
 export function salvageTarget(s: State, a: Actor) {
   const m = s.salvage!
   for (let j = 0; j < m.exits.length; j++)
-    if (flat(m.exits[j], a) < 3.35 && m.bag.length >= m.required) return -2 - j
+    if (flat(m.exits[j], a) < exitRadius && m.bag.length >= m.required) return -2 - j
   if (m.bag.length >= m.capacity) return -1
   const o = eye(a)
   let nearest = 2.85,
@@ -182,22 +182,14 @@ export function runSalvage(s: State, dt: number) {
   return s.time <= 0 || s.actors.slice(0, m.crew).every((a) => a.hp <= 0) ? 1 : -1
 }
 
+export const siteRadius = 3.2
+export const exitRadius = 3.35
 export function newBomb(s: State, prev?: Demolition): Demolition {
   const map = fields[s.options.map]
-  const sites = [point(-10, -5), point(10, -5)]
-  for (const t of sites) {
-    for (let k = 0; isSolid(map, [], t, 1.9, 1.4) && k < 14; k++) t.z -= 1
-    if (isSolid(map, [], t, 1.9, 0.75)) {
-      t.x *= 0.44
-      t.z = -11
-    }
-  }
+  if (!map.sites) throw new Error('该地图不支持双点攻防')
   const offense = s.round <= 4 ? 0 : 1
-  if (offense === 1)
-    for (const site of sites) {
-      site.x *= -1
-      site.z *= -1
-    }
+  const side = offense === 0 ? 1 : -1
+  const sites = map.sites.map((p) => point(p.x * side, p.z * side))
   const carrier = offense + 2 * ((s.round - 1) % 5)
   const cash = s.actors.map((a, i) =>
     prev ? Math.min(5500, prev.cash[i] + (s.winner === a.team ? 1300 : 1550)) : 1050,
@@ -262,7 +254,7 @@ export function runBomb(s: State, dt: number) {
       if (next) b.carrier = next.id
     }
   }
-  const site = b.sites.findIndex((t) => flat(t, b.device) < 3.2)
+  const site = b.sites.findIndex((t) => flat(t, b.device) < siteRadius)
   const who = b.planted
     ? s.actors.find((a) => a.hp > 0 && a.team !== b.offense && a.using && flat(a, b.device) < 2.1)
     : site >= 0 && b.carrier >= 0

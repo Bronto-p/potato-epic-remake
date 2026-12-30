@@ -2,8 +2,9 @@ import { Impacts } from './effects'
 import { reloadPose } from './motion'
 import { Ejection } from './ejection'
 import { Objectives } from './objectives'
+import { SquadSignals, Standard } from './signals'
 import * as T from 'three'
-import { Blocks, clear, group, unlit } from './blocks'
+import { Blocks, clear, group } from './blocks'
 import { makeAgent } from './agent'
 import { makeWeapon } from './weapons'
 import { Workbench, inspectionArea } from './workbench'
@@ -12,7 +13,7 @@ import { type GameEvent, type State, training, trace, cameraActor } from '../cor
 import { eye, type Actor } from '../core/physics'
 import { fields, obstacle } from '../core/maps'
 import { guns, isIron, throughScope, zoomOf } from '../core/gear'
-import { clamp, damp, fwd, lerp, PI, TAU } from '../core/math'
+import { clamp, damp, fwd, lerp, PI } from '../core/math'
 
 export type Quality = 'auto' | 'low' | 'high'
 export interface Look {
@@ -45,7 +46,9 @@ export class View {
   private cases = new Ejection(this.hudScene)
   private muzzle = new T.PointLight(0xffbe64, 0, 1.55, 1.5)
   private impacts = new Impacts(this.scene)
-  private flag?: T.Group
+  private flag?: Standard
+  private squad?: SquadSignals
+  private aim = new T.Vector2()
   private offset = 0
   private rotation = 0
   private tilt = 0
@@ -134,6 +137,7 @@ export class View {
     this.targets = []
     this.markers = undefined
     this.flag = undefined
+    this.squad = undefined
     this.hero = undefined
     this.current = ''
     this.lastMap = idx
@@ -233,17 +237,9 @@ export class View {
     this.weaponId = -1
     this.shotTime = 0
     this.cases.clear()
-    if (s.options.mode === 'zone' && !this.flag) {
-      this.flag = group(this.scene)
-      const ring = new Blocks()
-      for (let i = 0; i < 52; i++) {
-        const a = (i * TAU) / 52
-        ring.box(4.2 * Math.cos(a), 0.035, 4.2 * Math.sin(a), 0.102, 0.046, 0.417, 0xffbb48, 0, -a)
-      }
-      ring.box(0, 1.46, 0, 0.066, 2.9, 0.066, 0xffcc55)
-      ring.box(0.46, 2.53, 0, 0.911, 0.64, 0.089, 0xffbd4a)
-      ring.mesh(this.flag, unlit, false)
-    }
+    if (s.options.mode === 'zone') this.flag ??= new Standard(this.scene)
+    if (!training(s.options.mode) && s.actors.length > 2 && s.options.mode !== 'rush')
+      this.squad ??= new SquadSignals(this.scene)
     if (training(s.options.mode) && !this.targets.length) {
       for (let i = 0; i < 5; i++) {
         const tgt = group(this.scene)
@@ -333,10 +329,12 @@ export class View {
       this.thirdVisible = distance > 1.03
     }
     this.camera.updateProjectionMatrix()
+    this.aim.set(0, 0)
     if (third) {
       this.camera.updateMatrixWorld()
       const impact = trace(fields[s.options.map], s, a, fwd(a.yaw, a.pitch + a.kick))
       v.copy(impact.to).project(this.camera)
+      this.aim.set(v.x * this.width * 0.5, v.y * this.height * 0.5)
       this.reticleParent.style.setProperty('--aim-x', (v.x * this.width * 0.5).toFixed(1) + 'px')
       this.reticleParent.style.setProperty('--aim-y', (-v.y * this.height * 0.5).toFixed(1) + 'px')
     } else if (this.reticleParent.style.getPropertyValue('--aim-y')) {
@@ -413,7 +411,8 @@ export class View {
     const actor = cameraActor(s, id)
     this.player(s, actor, look, dt)
     this.markers?.update(s, this.time, this.camera, id)
-    if (this.flag) this.flag.position.copy(fields[s.options.map].flags[s.flag])
+    this.flag?.update(s, id, this.time)
+    this.squad?.update(s, id, this.width, this.height, this.aim)
     for (const p of s.actors) {
       if (training(s.options.mode) && p.id > 0) {
         const target = this.targets[p.id - 1]

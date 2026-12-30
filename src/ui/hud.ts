@@ -1,12 +1,13 @@
 import { scopeMarkup } from './lens'
 import { gunArt } from './symbols'
 import type { FlightSchool } from '../core/academy'
-import { salvageGoods, skills } from '../core/operations'
+import { salvageGoods, skills, exitRadius } from '../core/operations'
 import { bag, shop } from './career'
 import { type GameEvent, type State, modes, training, roundBased, cameraActor, trace } from '../core/arena'
 import { guns, throughScope, zoomOf } from '../core/gear'
-import { fields } from '../core/maps'
-import { timeLabel, clamp, flat, wrap, fwd } from '../core/math'
+import { fields, zoneRadius, zoneInterval, flagColor } from '../core/maps'
+import { timeLabel, clamp, flat, wrap, fwd, type Point } from '../core/math'
+import type { Actor } from '../core/physics'
 import { type Preferences } from '../core/settings'
 import { applyLayout, fingers, touchButtons } from './touch'
 import { displayCode, type Device } from '../core/bindings'
@@ -15,6 +16,10 @@ import { board, btn } from './screens'
 
 const playerName = (s: State, id: number, me: number) =>
   id === me ? '你' : (s.actors[id]?.name ?? '队员').replace(/^队员 /, '#').replace(/^巡逻员 /, '巡逻')
+function bearing(me: Actor, goal: Point) {
+  const turn = wrap(Math.atan2(goal.x - me.x, me.z - goal.z) - me.yaw)
+  return ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][(Math.round(turn / (Math.PI / 4)) + 8) % 8]
+}
 export class Hud {
   private el: HTMLElement
   private refs: Record<string, HTMLElement> = {}
@@ -126,10 +131,23 @@ export class Hud {
     }
     if (s.options.mode === 'zone') {
       const flag = f.flags[s.flag]
-      c.fillStyle = '#ffbf3e88'
+      const tint = '#' + flagColor(s.occupier, me.team).toString(16).padStart(6, '0')
+      c.fillStyle = tint + '88'
+      c.strokeStyle = tint
+      c.lineWidth = 0.48
       c.beginPath()
-      c.arc(flag.x, flag.z, 4.2, 0, Math.PI * 2)
+      c.arc(flag.x, flag.z, zoneRadius, 0, Math.PI * 2)
       c.fill()
+      c.stroke()
+      const left = zoneInterval - (s.elapsed % zoneInterval)
+      if (left <= 7 && s.time > left) {
+        const next = f.flags[(s.flag + 1) % f.flags.length]
+        c.strokeStyle = '#fff5cf'
+        c.lineWidth = 0.58
+        c.beginPath()
+        c.arc(next.x, next.z, zoneRadius, 0, 2 * Math.PI)
+        c.stroke()
+      }
     }
     if (s.salvage) {
       for (const p of s.salvage.caches)
@@ -140,7 +158,7 @@ export class Hud {
       for (const p of s.salvage.exits) {
         c.fillStyle = '#55f9ae'
         c.beginPath()
-        c.arc(p.x, p.z, 2.9, 0, Math.PI * 2)
+        c.arc(p.x, p.z, exitRadius, 0, Math.PI * 2)
         c.fill()
       }
     }
@@ -324,6 +342,23 @@ export class Hud {
     } else if (training(mode) && me.kills < 2) {
       tip = '对准移动靶　·　爆头奖励额外分数'
     }
+    if (mode === 'zone' && s.phase === 'active' && me.hp > 0 && !tip) {
+      const flags = fields[s.options.map].flags
+      const goal = flags[s.flag],
+        d = flat(me, goal),
+        left = zoneInterval - (s.elapsed % zoneInterval)
+      const location =
+        d < zoneRadius
+          ? '守住 ' + (s.flag + 1) + ' 号'
+          : bearing(me, goal) + ' ' + (s.flag + 1) + ' 号 · ' + Math.ceil(d) + ' m'
+      tip =
+        location +
+        (s.time <= left
+          ? ' · 最后据点'
+          : left <= 7
+            ? ' · ' + Math.ceil(left) + ' 秒后 ' + bearing(me, flags[(s.flag + 1) % flags.length])
+            : '')
+    }
     if (s.salvage) {
       const m = s.salvage
       this.text('red', String(m.required))
@@ -334,8 +369,7 @@ export class Hud {
       const choices = m.bag.length >= m.required ? m.exits : m.caches.filter((c) => !c.open)
       const goal = choices.reduce((n, p) => (flat(me, n) < flat(me, p) ? n : p), choices[0])
       if (goal) {
-        const turn = wrap(Math.atan2(goal.x - me.x, me.z - goal.z) - me.yaw)
-        const arrow = ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][(Math.round(turn / (Math.PI / 4)) + 8) % 8]
+        const arrow = bearing(me, goal)
         tip =
           arrow +
           ' ' +
