@@ -20,16 +20,3 @@ export const supplyPrint = (n: number) =>
     `<g fill="#171515" stroke="#181615" stroke-width="3.7" stroke-linejoin="miter">${supplyArt[n]}</g>`,
     'supply-print',
   )
-export const signalTower = () =>
-  outline(
-    '0 0 190 140',
-    `<path fill="#f87043" d="M5 49 146 21 5 32Z" opacity=".7"/>
-<circle cx="128" cy="63" r="54" fill="#f14c27"/>
-<path fill="#2e2a26" d="M97 119 108 56 104 55V44h4V28l13-12V9h4v7l14 11v17h4v12l-5 1 14 62Z"/>
-<path fill="#ffefd0" d="M116 32h15v12h-15Zm-5 24h24l4 21h-31Zm-7 40h37l3 19H101Zm2-48h33v4h-33Z"/>
-<path fill="#ed4726" d="M104 95l4-18h31l3 18Z"/>
-<path d="M15 119h32l11-9 14 2 9-15 18 9 7 10 22-1 20-7 9 11 15-7 18 7v21H0Z" fill="#191716"/>
-<path d="M13 130h69m-38 6h58m23-9h48" fill="none" stroke="#f1dbb7" stroke-width="3"/>
-<path d="m52 59 11 5 13-6m-46 20 9 4 10-5" fill="none" stroke="#ffefce" stroke-width="3.5"/>`,
-    'signal-tower',
-  )

@@ -35,10 +35,10 @@ export function fineParts(
   optic: number,
   tint: number,
 ) {
-  const graphite = 0x1a2837,
-    steel = 0x758795,
-    pale = 0xc6d1d0,
-    charcoal = 0x0b1822
+  const graphite = 0x23262a,
+    steel = 0x6b7074,
+    pale = 0xb4b6b0,
+    charcoal = 0x111315
   const pistol = gun.type === '手枪'
   const slide = group(root)
   const carriage = new Blocks()
@@ -73,7 +73,7 @@ export function fineParts(
       shell.box(0, 0.106, 0.124 + k * 0.017, 0.076, 0.012, 0.007, k === 6 ? tint : charcoal)
     shell.box(0, 0.099, 0.294, 0.078, 0.008, 0.015, tint)
     for (let k = 0; k < 4; k++)
-      shell.box(-0.05, 0.066, 0.191 + 0.014 * k, 0.005, 0.031, 0.008, 0x697784, 0.25)
+      shell.box(-0.05, 0.066, 0.191 + 0.014 * k, 0.005, 0.031, 0.008, 0x676b6e, 0.25)
   }
   if (hasTube(gun, optic)) {
     for (let j = 0; j < 16; j++) {
@@ -88,8 +88,8 @@ export function fineParts(
     const half = optic === 2 ? 0.065 : 0.053
     glass(root, optic === 2)
     shell.box(0, 0.252, -0.091, 0.082, 0.007, 0.034, graphite)
-    shell.box(0, 0.244, -0.061, 0.057, 0.006, 0.009, 0x778291)
-    shell.box(0, 0.153, -0.025, 0.065, 0.011, 0.021, 0x112534)
+    shell.box(0, 0.244, -0.061, 0.057, 0.006, 0.009, 0x74797c)
+    shell.box(0, 0.153, -0.025, 0.065, 0.011, 0.021, 0x191b1e)
     shell.box(0, 0.13, -0.015, 0.112, 0.022, 0.014, graphite)
     for (let k = 0; k < 5; k++) shell.box(-0.017 + k * 0.008, 0.13, -0.007, 0.004, 0.011, 0.004, steel)
     for (const s of [-1, 1]) {
@@ -132,21 +132,6 @@ export function flare(parent: T.Group) {
   glow.scale.set(0.445, 0.445, 0.445)
   parent.add(glow)
 }
-export function rangeDetail(body: Blocks, lit: Blocks, x: number, z: number) {
-  // A replaceable soft backstop with a separate frame and lane light.
-  for (const side of [-1, 1]) {
-    body.box(x + side * 1.827, 0.37, z + 0.329, 0.067, 0.52, 0.022, 0x384956)
-    for (const y of [0.21, 0.51]) body.box(x + side * 1.827, y, z + 0.344, 0.031, 0.031, 0.018, 0xc1cecf)
-    body.box(x + side * 1.03, 0.413, z + 0.32, 0.69, 0.074, 0.031, 0x516772)
-    for (let i = 0; i < 8; i++)
-      body.box(x + side * (0.73 + i * 0.086), 0.415, z + 0.338, 0.02, 0.051, 0.012, 0x293e52)
-    body.box(x + side * 0.447, 0.494, z + 0.345, 0.035, 0.32, 0.026, 0x11384b)
-    lit.box(x + side * 0.443, 0.48, z + 0.359, 0.025, 0.21, 0.008, 0x82f6cd)
-  }
-  body.box(x, 0.606, z + 0.326, 3.92, 0.014, 0.013, 0x293b45)
-  body.box(x, 0.194, z + 0.34, 3.932, 0.029, 0.017, 0x34454c)
-}
-
 export function makeCasing() {
   const shell = new Blocks()
   shell.box(0, 0, 0, 0.014, 0.014, 0.045, 0xc98628)

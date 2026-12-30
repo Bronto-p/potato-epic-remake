@@ -32,7 +32,7 @@ export class FlightSchool {
   }
   prompt(a: Actor, device: Device, touch: boolean) {
     const next = this.achieved.indexOf(false)
-    if (next < 0) return '航校合格 · 击倒 12 个目标'
+    if (next < 0) return '教学完成 · 击倒 12 个目标'
     const keys = device.keys
     const hint = [
       touch ? '推动左摇杆，移动一米' : displayCode(keys.KeyW) + ' 前进一米',
@@ -46,6 +46,6 @@ export class FlightSchool {
             (touch ? '轻触换弹键' : '按 ' + displayCode(keys.KeyR) + ' 换弹'),
       touch ? '轻触底栏第二把武器' : '按 2 切换副武器',
     ][next]
-    return '航校 ' + this.count + ' / 5　' + hint
+    return '教学 ' + this.count + ' / 5　' + hint
   }
 }

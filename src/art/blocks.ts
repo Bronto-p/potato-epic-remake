@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { random } from '../core/math'
+import { litModel } from './voxel'
 
 const cube = new T.BoxGeometry(1, 1, 1)
 const unitPos = cube.getAttribute('position'),
@@ -10,50 +10,67 @@ const tint = new T.Color(),
   rot = new T.Quaternion(),
   vec = new T.Vector3(),
   euler = new T.Euler()
-const noise = (strength = 1): T.DataTexture => {
-  const src = new Uint8Array(128 * 128 * 4),
-    rng = random(898)
-  const coarse = Array.from({ length: 32 * 32 }, () => Math.floor(rng() * 40))
-  for (let i = 0; i < 128 ** 2; i++) {
-    const v =
-      255 - Math.floor(strength * (rng() * 27 + coarse[Math.floor((i % 128) / 4) + Math.floor(i / 512) * 32]))
-    src.set([v, v, v, 255], 4 * i)
+// Everything carried or worn is painted in the same pixels as the world.
+// The grain lives in the part's own space, so it never swims when it moves.
+const painted = (material: T.MeshStandardMaterial, pixels: number, strength: number, lip: boolean) => {
+  material.customProgramCacheKey = () => 'painted' + pixels + lip
+  material.onBeforeCompile = (shader) => {
+    litModel(shader)
+    shader.vertexShader =
+      'attribute vec4 faceMetric; attribute float camo; varying vec4 modelFace; varying vec3 partAt; varying float vCamo;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n modelFace=faceMetric;partAt=position-normal*.0004;vCamo=camo;',
+      )
+    shader.fragmentShader =
+      `varying vec4 modelFace; varying vec3 partAt; varying float vCamo;
+      float dot3(vec3 p){p=fract(p*.1031);p+=dot(p,p.zyx+31.32);return fract((p.x+p.y)*p.z);}
+      float blot(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(mix(dot3(i),dot3(i+vec3(1.,0.,0.)),f.x),mix(dot3(i+vec3(0.,1.,0.)),dot3(i+vec3(1.,1.,0.)),f.x),f.y),
+          mix(mix(dot3(i+vec3(0.,0.,1.)),dot3(i+vec3(1.,0.,1.)),f.x),mix(dot3(i+vec3(0.,1.,1.)),dot3(i+vec3(1.,1.,1.)),f.x),f.y),f.z);}
+      ` +
+      shader.fragmentShader.replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+        vec3 cellAt=floor(partAt*${pixels.toFixed(1)});
+        float far=smoothstep(.35,1.1,length(fwidth(partAt))*${pixels.toFixed(1)});
+        float speck=mix(dot3(cellAt)*.65+dot3(floor(cellAt/3.)+7.)*.35,.5,far);
+        diffuseColor.rgb*=1.+(speck-.5)*${strength.toFixed(2)};
+        if(vCamo>.5){
+          vec3 q=floor(partAt*${(pixels * 0.6).toFixed(1)})/${(pixels * 0.6).toFixed(1)};
+          float n=blot(q*24.)*.62+blot(q*61.+9.)*.38;
+          vec3 tone=n<.4?vec3(.36,.37,.34):n<.52?vec3(.68,.62,.52):n>.66?vec3(1.32,1.28,1.2):vec3(1.);
+          diffuseColor.rgb*=tone;
+        }` +
+          (lip
+            ? `vec2 facePx=max(vec2(.00001),fwidth(modelFace.xy));
+        vec2 distEdge=min(modelFace.xy,modelFace.zw-modelFace.xy);
+        float edgeFade=1.-smoothstep(.0014,.0054,max(facePx.x,facePx.y));
+        float worn=1.-smoothstep(.0002,.0016,min(distEdge.x,distEdge.y));
+        diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*1.5+vec3(.05),worn*edgeFade*(.35+.5*speck));`
+            : ''),
+      )
   }
-  const t = new T.DataTexture(src, 128, 128)
-  t.wrapS = t.wrapT = T.RepeatWrapping
-  t.magFilter = T.NearestFilter
-  t.minFilter = T.LinearMipmapLinearFilter
-  t.generateMipmaps = true
-  t.needsUpdate = true
-  return t
+  return material
 }
-const grain = noise()
-export const blockMat = new T.MeshStandardMaterial({ vertexColors: true, map: grain, roughness: 0.89 })
-export const modelMat = new T.MeshStandardMaterial({
-  vertexColors: true,
-  map: noise(0.48),
-  roughness: 0.52,
-  metalness: 0.12,
-})
-// A narrow polished lip catches the light on close-up voxel tools and gear.
-// Filter subpixel edges to avoid a flickering outline on distant characters.
-modelMat.onBeforeCompile = (shader) => {
-  shader.vertexShader =
-    'attribute vec4 faceMetric; varying vec4 modelFace;\n' +
-    shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n modelFace=faceMetric;')
-  shader.fragmentShader =
-    'varying vec4 modelFace;\n' +
-    shader.fragmentShader.replace(
-      '#include <color_fragment>',
-      '#include <color_fragment>\n' +
-        'vec2 facePx = max(vec2(.00001),fwidth(modelFace.xy));' +
-        'vec2 distEdge = min(modelFace.xy,modelFace.zw-modelFace.xy);' +
-        'float edgeFade=1.-smoothstep(.0014,.0054,max(facePx.x,facePx.y));' +
-        'float worn=1.-smoothstep(.0002,.0018,min(distEdge.x,distEdge.y));' +
-        'float lip=clamp(worn*edgeFade,0.,1.);' +
-        'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.55,.65,.69),lip*.22);',
-    )
-}
+export const blockMat = painted(
+  new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.89 }),
+  32,
+  0.2,
+  false,
+)
+export const modelMat = painted(
+  new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.12 }),
+  210,
+  0.3,
+  true,
+)
+export const furMat = painted(
+  new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.93 }),
+  44,
+  0.24,
+  false,
+)
 export const unlit = new T.MeshBasicMaterial({ vertexColors: true })
 export const paneMat = new T.MeshPhysicalMaterial({
   vertexColors: true,
@@ -62,7 +79,7 @@ export const paneMat = new T.MeshPhysicalMaterial({
   roughness: 0.1,
   depthWrite: false,
 })
-const shared = new Set<T.Material>([blockMat, modelMat, unlit, paneMat])
+const shared = new Set<T.Material>([blockMat, modelMat, furMat, unlit, paneMat])
 export function share<M extends T.Material>(material: M): M {
   shared.add(material)
   return material
@@ -75,9 +92,16 @@ export class Blocks {
   private c: number[] = []
   private uv: number[] = []
   private i: number[] = []
+  private k: number[] = []
   private hue = 1
+  private pattern = 0
   get size() {
     return this.i.length / 36
+  }
+  // Following boxes are printed with camouflage in shades of their colour.
+  camo(on: boolean) {
+    this.pattern = on ? 1 : 0
+    return this
   }
   shade(amount: number) {
     this.hue = amount
@@ -104,6 +128,7 @@ export class Blocks {
       this.p.push(vec.x + x, vec.y + y, vec.z + z)
       const shade = this.hue * (unitPos.getY(i) < 0 ? 0.73 : 1)
       this.c.push(tint.r * shade, tint.g * shade, tint.b * shade)
+      this.k.push(this.pattern)
       vec.fromBufferAttribute(unitNormal, i)
       if (rx || ry || rz) vec.applyQuaternion(rot)
       this.n.push(vec.x, vec.y, vec.z)
@@ -138,6 +163,7 @@ export class Blocks {
     geo.setAttribute('normal', new T.Float32BufferAttribute(this.n, 3))
     geo.setAttribute('color', new T.Float32BufferAttribute(this.c, 3))
     geo.setAttribute('uv', new T.Float32BufferAttribute(this.uv, 2))
+    geo.setAttribute('camo', new T.Float32BufferAttribute(this.k, 1))
     if (surface) {
       const uv = geo.getAttribute('uv')
       const attr = new Float32Array(uv.count * 4)
@@ -160,7 +186,7 @@ export class Blocks {
     return geo
   }
   mesh(parent: T.Object3D, material: T.Material = blockMat, shadows = true) {
-    const m = new T.Mesh(this.geometry(material === modelMat), material)
+    const m = new T.Mesh(this.geometry(material !== unlit), material)
     m.castShadow = shadows
     m.receiveShadow = material !== unlit
     parent.add(m)

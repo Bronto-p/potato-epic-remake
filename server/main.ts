@@ -9,7 +9,7 @@ const origins = process.env.ALLOWED_ORIGINS?.split(',')
 const server = createService({ host, port, origins })
 try {
   const bind = await server.listen()
-  console.log('风港行动 · 联机房间已就绪 ws://' + host + ':' + bind + '/rooms')
+  console.log('土豆前线 · 联机房间已就绪 ws://' + host + ':' + bind + '/rooms')
   const close = async () => {
     await server.stop()
     process.exitCode = 0

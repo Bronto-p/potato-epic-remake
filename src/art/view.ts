@@ -9,6 +9,8 @@ import { makeAgent } from './agent'
 import { makeWeapon } from './weapons'
 import { Workbench, inspectionArea } from './workbench'
 import { scenery } from './world'
+import { Finish } from './post'
+import { light } from './voxel'
 import { type GameEvent, type State, training, trace, cameraActor } from '../core/arena'
 import { eye, type Actor } from '../core/physics'
 import { fields, obstacle } from '../core/maps'
@@ -40,6 +42,9 @@ export class View {
   private current = ''
   private targets: T.Group[] = []
   private agents = new Map<number, Pilot>()
+  // When each soldier went down, and where the camera watches it from.
+  private fallen = new Map<number, number>()
+  private wake?: { yaw: number; reach: number }
   private weapon?: Weapon
   private weaponId = -1
   private shotTime = 0
@@ -66,23 +71,29 @@ export class View {
   private arena = false
   private thirdVisible = false
   private reticleParent: HTMLElement
+  private finish: Finish
+  private handKey = new T.DirectionalLight(0xffffff, 2)
+  private handRim = new T.DirectionalLight(0xffffff, 0.6)
+  private sunny = 1
+  private open = 1
+  private level = 0
+  private frame = 0
+  private identity = new T.Matrix4()
   constructor(canvas: HTMLCanvasElement) {
     this.reticleParent = canvas.parentElement!
     this.renderer = new T.WebGLRenderer({
       canvas,
-      antialias: true,
+      antialias: false,
       powerPreference: 'high-performance',
       alpha: false,
     })
     this.renderer.autoClear = false
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = T.PCFShadowMap
+    this.finish = new Finish(this.renderer)
     this.world = scenery(this.scene, fields[0], true)
-    const handKey = new T.DirectionalLight(0xffe5b7, 2.02)
-    handKey.position.set(-2, 4, -3)
-    const bevel = new T.DirectionalLight(0xb2e8ff, 1.45)
-    bevel.position.set(2.8, 1.18, 2.3)
-    this.hudScene.add(handKey, bevel, this.muzzle, new T.HemisphereLight(0xe8f7ff, 0xecc6ae, 1.67))
+    this.handRim.position.set(1.6, 1.4, 1.2)
+    this.hudScene.add(this.handKey, this.handKey.target, this.handRim, this.muzzle)
     this.resize()
   }
   get ratio() {
@@ -100,6 +111,8 @@ export class View {
     const budget = Math.sqrt(2250000 / (width * height))
     this.renderer.setPixelRatio(Math.min(budget, window.devicePixelRatio, this.scale))
     this.renderer.setSize(width, height, false)
+    const canvas = this.renderer.domElement
+    this.finish.resize(canvas.width, canvas.height, this.scale > 1 ? 4 : this.scale > 0.85 ? 2 : 0)
     this.camera.updateProjectionMatrix()
     this.hudCam.updateProjectionMatrix()
   }
@@ -108,7 +121,6 @@ export class View {
     this.scale = q === 'high' ? 2 : q === 'low' ? 1 : 1.5
     this.slow = 0
     this.fast = 0
-    this.renderer.shadowMap.enabled = q !== 'low'
     this.resize()
   }
   private adjust(dt: number) {
@@ -120,7 +132,6 @@ export class View {
       const desired = clamp(this.scale + (this.slow > 0 ? -0.18 : 0.1), 0.81, 1.65)
       if (this.scale !== desired) {
         this.scale = desired
-        this.renderer.shadowMap.enabled = desired > 1
         this.resize()
       }
       this.slow = 0
@@ -128,12 +139,13 @@ export class View {
     }
   }
   private reset(idx: number) {
-    this.world.reflection?.dispose()
-    this.world.sun.shadow.dispose()
+    this.world.dispose()
     this.impacts.detach()
     clear(this.scene)
     this.impacts.attach(this.scene)
     this.agents.clear()
+    this.fallen.clear()
+    this.wake = undefined
     this.targets = []
     this.markers = undefined
     this.flag = undefined
@@ -188,10 +200,14 @@ export class View {
   }
   private menu() {
     if (this.current.endsWith('armory') && this.bench) {
+      light.studio.value = 1
+      this.finish.begin()
       this.bench.render(this.renderer, this.time, this.rotation, this.tilt)
+      this.finish.end(1, this.time)
+      light.studio.value = 0
       return
     }
-    if (this.world.reflection) this.world.reflection.visible = this.renderer.shadowMap.enabled
+    if (this.world.reflection) this.world.reflection.visible = this.scale > 0.85
     const t = this.time,
       aspect = this.width / this.height
     const stacked = this.current.endsWith('hero') && (this.width <= 590 || aspect <= 1.4)
@@ -226,7 +242,29 @@ export class View {
       this.hero.update(t, 0, 0, 0, 0, 0, true)
     }
     this.world.update(t)
+    this.renderer.shadowMap.autoUpdate = true
+    this.finish.begin()
     this.renderer.render(this.scene, this.camera)
+    this.finish.end(this.world.weather.exposure, t)
+  }
+  // The gun in hand has its own lens but not its own sun. Shade, lamplight
+  // and the direction of the key all follow the player through the map.
+  private lightHands(s: State, dt: number) {
+    const { x, y, z } = this.camera.position,
+      w = this.world.weather
+    const blocked = obstacle(fields[s.options.map], s.broken, { x, y, z }, w.sun, 40).index >= 0
+    this.sunny = damp(this.sunny, blocked ? 0 : 1, 11, dt)
+    this.handKey.color.setHex(w.sunColor)
+    this.handKey.intensity = w.sunPower * this.sunny
+    v.copy(w.sun).applyQuaternion(this.camera.quaternion.clone().invert())
+    this.handKey.position.copy(v)
+    const [r, g, b, a] = this.world.sample(x, y, z)
+    this.open = damp(this.open, a, 2.4, dt)
+    this.level = damp(this.level, Math.max(r, g, b), 2.4, dt)
+    this.handRim.color.setRGB(0.4 + r, 0.42 + g, 0.5 + b)
+    this.handRim.intensity = 0.5 + this.open * 0.5
+    // Eyes adjust. Rooms open up a little, daylight never clips.
+    return w.exposure * clamp(1.42 - this.open * 0.42 - this.level * 0.16, 0.9, 1.5)
   }
   enter(s: State) {
     if (!this.arena || this.lastMap !== s.options.map || this.current !== s.options.mode)
@@ -293,16 +331,27 @@ export class View {
     const p = pilot.root
     p.visible = true
     p.position.set(a.x, a.y, a.z)
-    p.rotation.y = PI - a.yaw
+    p.rotation.set(0, PI - a.yaw, 0, 'YXZ')
     p.scale.y = 1
+    const down = this.fallen.get(a.id)
+    pilot.blob.visible = down === undefined
+    if (down !== undefined) {
+      // Tip over backwards, land flat, bounce once.
+      const t = clamp((this.time - down) / 0.42, 0, 1)
+      const settle = clamp((this.time - down - 0.42) / 0.2, 0, 1)
+      p.rotation.x = -(PI / 2) * t * t + 0.13 * Math.sin(settle * PI)
+      p.rotation.z = (a.id % 2 ? 0.16 : -0.2) * t
+      p.position.y += 0.22 * t
+    }
     pilot.update(this.time, a.step, Math.min(1, Math.hypot(a.vx, a.vz) * 0.22), a.low, a.pitch, a.kick * 6)
     pilot.upper.rotation.z -= a.lean * 0.18
     pilot.upper.position.x = -a.lean * 0.16
     if (a.reload > 0) pilot.upper.rotation.z += 0.34 * Math.sin((PI * a.reload) / guns[gun].reload)
   }
   private player(s: State, a: Actor, c: Look, dt: number) {
+    const out = a.hp <= 0
     const pos = eye(a),
-      third = c.third
+      third = c.third || out
     const gun = a.gear[a.slot].gun,
       g = guns[gun],
       ads = third ? 0 : a.ads
@@ -315,7 +364,20 @@ export class View {
     const step = a.step * 2.95
     if (c.shake) this.camera.position.y += bob * 0.017 * Math.sin(2 * step)
     this.camera.rotation.set(a.pitch + a.kick, -a.yaw, -a.lean * 0.108, 'YXZ')
-    if (third) {
+    if (out) {
+      const map = fields[s.options.map]
+      // Stand back wherever there is most room, and keep that angle.
+      this.wake ??= [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, PI]
+        .map((d) => {
+          const yaw = a.yaw + d
+          return { yaw, reach: obstacle(map, s.broken, pos, fwd(yaw + PI, 0.5), 4.4).dist - 0.25 }
+        })
+        .reduce((best, w) => (w.reach > best.reach + 0.3 ? w : best))
+      const back = fwd(this.wake.yaw + PI, 0.5)
+      this.camera.position.addScaledVector(v.set(back.x, back.y, back.z), Math.max(0, this.wake.reach))
+      this.camera.rotation.set(-0.62, -this.wake.yaw, 0, 'YXZ')
+      this.thirdVisible = true
+    } else if (third) {
       const rot = fwd(a.yaw, a.pitch - 0.16)
       const dir = new T.Vector3(
         -rot.x + 0.21 * Math.cos(a.yaw),
@@ -346,7 +408,7 @@ export class View {
         clear(this.weapon.root)
         this.weapon.root.removeFromParent()
       }
-      this.weapon = makeWeapon(this.hudScene, gun, c.pattern, c.optic, true)
+      this.weapon = makeWeapon(this.hudScene, gun, c.pattern, c.optic, true, a.skin)
       this.weaponId = gun
     }
     const w = this.weapon!
@@ -363,7 +425,7 @@ export class View {
     w.root.scale.setScalar(fit)
     w.root.position.set(
       (0.232 * cross + swayX) * (1 - ads) * fit + 0.137 * r * cross * fit,
-      lerp(-0.264 + swayY, -(isIron(g, c.optic) ? 0.162 : 0.199), ads) * fit +
+      lerp(-0.282 + swayY, -(isIron(g, c.optic) ? 0.162 : 0.199), ads) * fit +
         0.116 * r * fit -
         0.24 * this.offset -
         0.031 * a.slide,
@@ -402,13 +464,17 @@ export class View {
     this.time += dt
     if (look.quality !== this.lastQuality) this.quality(look.quality)
     this.adjust(delta)
-    this.renderer.clear()
     if (!s) return this.menu()
     if (!this.arena || s.options.map !== this.lastMap) this.enter(s)
     this.world.update(this.time)
     for (const [i, m] of this.world.glass) m.visible = !s.broken.includes(i)
     const own = s.actors[id]
     const actor = cameraActor(s, id)
+    for (const a of s.actors) {
+      if (a.hp > 0) this.fallen.delete(a.id)
+      else if (!this.fallen.has(a.id)) this.fallen.set(a.id, this.time)
+    }
+    if (actor.hp > 0) this.wake = undefined
     this.player(s, actor, look, dt)
     this.markers?.update(s, this.time, this.camera, id)
     this.flag?.update(s, id, this.time)
@@ -418,12 +484,33 @@ export class View {
         const target = this.targets[p.id - 1]
         target.position.copy(p)
         target.rotation.x = damp(target.rotation.x, p.hp > 0 ? 0 : -PI * 0.5, 16, dt)
-      } else this.drawActor(p, p.hp > 0 && (p.id !== actor.id || (look.third && this.thirdVisible)), own.team)
+      } else {
+        const lying = p.hp <= 0 && this.time - this.fallen.get(p.id)! < 4
+        const self = p.id === actor.id && !((look.third || p.hp <= 0) && this.thirdVisible)
+        this.drawActor(p, (p.hp > 0 || lying) && !self, own.team)
+      }
     }
     this.impacts.step(dt)
     this.shotTime = Math.max(0, this.shotTime - dt)
+    const exposure = this.lightHands(s, dt)
+    // Moving shadows can lag a frame or two on a slow phone, the image cannot.
+    this.renderer.shadowMap.autoUpdate = false
+    this.renderer.shadowMap.needsUpdate =
+      this.frame++ % (this.scale > 1 ? 1 : this.scale > 0.85 ? 2 : 3) === 0
+    this.finish.begin()
     this.renderer.render(this.scene, this.camera)
+    this.renderer.shadowMap.needsUpdate = false
     this.renderer.clearDepth()
+    this.camera.updateMatrixWorld()
+    light.place.value.copy(this.camera.matrixWorld)
     this.renderer.render(this.hudScene, this.hudCam)
+    light.place.value.copy(this.identity)
+    this.finish.end(
+      exposure,
+      this.time,
+      this.camera,
+      this.world.weather.sun,
+      this.world.weather.night ? 0.05 : 0.16,
+    )
   }
 }

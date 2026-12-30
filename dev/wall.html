@@ -1,0 +1,116 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>wall</title>
+<style>body{margin:0;background:#444;display:flex;flex-wrap:wrap;gap:8px;align-content:flex-start}iframe{border:0;display:block}</style>
+<script type="module">
+  // Several window sizes on one page. Not part of the build.
+  const sizes = { wide: [1280, 720], side: [844, 390], tall: [390, 844], half: [390, 420] }
+  const q = new URLSearchParams(location.search)
+  const frames = (q.get('v') ?? 'side,tall,half').split(',').map((k) => {
+    const f = document.createElement('iframe')
+    ;[f.width, f.height] = sizes[k]
+    f.inert = true
+    f.src = '/' + (q.get('q') ? '?' + q.get('q') : '')
+    document.body.append(f)
+    return f
+  })
+  window.wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  window.errors = []
+  for (const f of frames)
+    f.onload = () => {
+      const w = f.contentWindow
+      w.addEventListener('error', (e) => errors.push(e.message))
+      const s = w.document.createElement('style')
+      s.textContent = '*,*::before,*::after{animation-duration:1ms!important;animation-delay:0s!important;transition-duration:0s!important}'
+      w.document.head.append(s)
+      w.document.body.setAttribute('aria-hidden', 'true')
+    }
+  // A picture of each window: the last WebGL frame with the interface drawn
+  // over it. The sink on 5618 writes it to disk.
+  const data = async (url) => {
+    const b = await (await fetch(url)).blob()
+    return new Promise((r) => {
+      const f = new FileReader()
+      f.onload = () => r(f.result)
+      f.readAsDataURL(b)
+    })
+  }
+  const { face } = await import('/src/ui/logo.ts')
+  async function picture(f) {
+    const w = f.contentWindow,
+      d = f.contentDocument,
+      W = +f.width,
+      H = +f.height
+    const out = document.createElement('canvas')
+    out.width = W
+    out.height = H
+    const c = out.getContext('2d')
+    await new Promise((r) =>
+      w.requestAnimationFrame(() => {
+        c.drawImage(d.getElementById('scene'), 0, 0, W, H)
+        r()
+      }),
+    )
+    const body = d.getElementById('app').cloneNode(true)
+    body.querySelector('#scene').remove()
+    const from = d.querySelectorAll('#app canvas:not(#scene)')
+    body.querySelectorAll('canvas').forEach((el, i) => {
+      const img = document.createElement('img')
+      for (const a of el.attributes) if (!/width|height/.test(a.name)) img.setAttribute(a.name, a.value)
+      img.src = from[i].toDataURL()
+      el.replaceWith(img)
+    })
+    for (const img of body.querySelectorAll('img')) {
+      img.removeAttribute('loading')
+      if (!img.src.startsWith('data:')) img.setAttribute('src', await data(new URL(img.getAttribute('src'), f.src)))
+    }
+    const inputs = d.querySelectorAll('input,select')
+    body.querySelectorAll('input').forEach((el, i) => el.setAttribute('value', inputs[i]?.value ?? ''))
+    const css = [...d.styleSheets].map((x) => [...x.cssRules].map((r) => r.cssText).join('\n')).join('\n')
+    const html = `<html xmlns="http://www.w3.org/1999/xhtml"><head><style>@font-face{font-family:Spud;src:url(data:font/woff2;base64,${face})}${css.replaceAll('&', '&amp;').replaceAll('<', '&lt;')} *,*::before,*::after{animation:none!important;transition:none!important}</style></head><body style="margin:0;background:none">${new XMLSerializer().serializeToString(d.querySelector('body > svg'))}${new XMLSerializer().serializeToString(body)}</body></html>`
+    const img = new Image()
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}"><foreignObject width="100%" height="100%">${html}</foreignObject></svg>`)
+    await img.decode()
+    await wait(60)
+    c.drawImage(img, 0, 0)
+    return out
+  }
+  window.snap = async (name) => {
+    const all = []
+    for (const f of frames) all.push(await picture(f))
+    const sheet = document.createElement('canvas')
+    sheet.width = all.reduce((n, a) => n + a.width + 8, -8)
+    sheet.height = Math.max(...all.map((a) => a.height))
+    let x = 0
+    for (const a of all) {
+      sheet.getContext('2d').drawImage(a, x, 0)
+      x += a.width + 8
+    }
+    const blob = await new Promise((r) => sheet.toBlob(r, 'image/jpeg', 0.9))
+    await fetch('http://127.0.0.1:5618/' + name + '.jpg', { method: 'POST', body: new Blob([blob], { type: 'text/plain' }) })
+    return [sheet.width, sheet.height]
+  }
+  window.frames_ = frames
+  window.wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  // Click the same actions in every window: go('mode-duel','start')
+  window.go = async (...acts) => {
+    for (const a of acts) {
+      if (typeof a === 'number') await wait(a)
+      else for (const f of frames) {
+        const d = f.contentDocument
+        // Back out one page at a time, as a player would.
+        if (a === 'home') for (let i = 0; i < 4 && !d.querySelector('.home'); i++) d.querySelector('.sub-head .back,.big-head .back,.sub-head button,[data-act="home"],[data-act="exit"]')?.click()
+        else d.querySelector(`[data-act="${a}"]`)?.click()
+      }
+      await wait(120)
+    }
+    // Anything wider or taller than its window is a layout mistake.
+    return frames.map((f) => {
+      const d = f.contentDocument, W = f.width, H = f.height
+      return [...d.querySelectorAll('button:not([hidden]),h2,strong')].filter((b) => {
+        const r = b.getBoundingClientRect()
+        return r.width && (r.left < -2 || r.right > +W + 2 || r.top < -2 || r.bottom > +H + 2) && !b.closest('.content,.brief-card,.pause-menu')
+      }).map((b) => (b.dataset.act ?? b.className) || b.textContent.slice(0, 12))
+    })
+  }
+</script>

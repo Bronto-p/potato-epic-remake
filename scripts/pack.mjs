@@ -53,7 +53,7 @@ for (const [, url] of doc.matchAll(/(?:src|href)="([^"]+)"/g)) {
   if (url === '#wp-title' && doc.includes('id="wp-title"')) continue
   if (!url.startsWith('./') || !files[url.slice(2)]) throw Error('Unsafe or absent relative asset: ' + url)
 }
-if (!files['harbor.mp3'] || !files['mark.svg']) throw Error('Missing runtime asset')
+if (!files['lobby.mp3'] || !files['mark.svg']) throw Error('Missing runtime asset')
 const notice = await readFile(resolve(root, 'node_modules/three/LICENSE'))
 if (!files['THREE-LICENSE.txt'] || !notice.equals(files['THREE-LICENSE.txt']))
   throw Error('Missing or out-of-date Three.js notice')

@@ -2,11 +2,13 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Arena, defaults, modes, tick, type Mode } from '../src/core/arena'
 import { actor, idle, move, type Controls } from '../src/core/physics'
-import { block, fields, isSolid, point } from '../src/core/maps'
+import { fields, isSolid, point, type Block } from '../src/core/maps'
 import { sight } from '../src/core/nav'
 import { guns } from '../src/core/gear'
 import { initial, unpack, unlock, award } from '../src/core/profile'
 
+const block = (kind: Block['kind'], x: number, z: number, w: number, h: number, l: number) =>
+  ({ kind, mat: fields[0].blocks[0].mat, x, y: h / 2, z, w, h, l }) as Block
 const frames = (arena: Arena, n: number, controls: Controls = idle()) => {
   const rows = new Map([[0, controls]])
   for (let k = 0; k < n; k++) arena.advance(rows)

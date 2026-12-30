@@ -1,11 +1,11 @@
 import { scopeMarkup } from './lens'
-import { gunArt } from './symbols'
+import { gunArt, heroArt } from './symbols'
 import type { FlightSchool } from '../core/academy'
 import { salvageGoods, skills, exitRadius } from '../core/operations'
 import { bag, shop } from './career'
 import { type GameEvent, type State, modes, training, roundBased, cameraActor, trace } from '../core/arena'
 import { guns, throughScope, zoomOf } from '../core/gear'
-import { fields, zoneRadius, zoneInterval, flagColor } from '../core/maps'
+import { fields, planBlocks, zoneRadius, zoneInterval, flagColor, type Field } from '../core/maps'
 import { timeLabel, clamp, flat, wrap, fwd, type Point } from '../core/math'
 import type { Actor } from '../core/physics'
 import { Navigator } from '../core/nav'
@@ -13,10 +13,10 @@ import { type Preferences } from '../core/settings'
 import { applyLayout, fingers, touchButtons } from './touch'
 import { displayCode, type Device } from '../core/bindings'
 import { icon } from './icons'
-import { board, btn } from './screens'
+import { board, btn, signs } from './screens'
 
 const playerName = (s: State, id: number, me: number) =>
-  id === me ? '你' : (s.actors[id]?.name ?? '队员').replace(/^队员 /, '#').replace(/^巡逻员 /, '巡逻')
+  id === me ? '你' : (s.actors[id]?.name ?? '队员').replace(/^队员 /, 'P').replace(/^巡逻员 /, '守卫 ')
 function bearing(me: Actor, goal: Point) {
   const turn = wrap(Math.atan2(goal.x - me.x, me.z - goal.z) - me.yaw)
   return ['↑', '↗', '→', '↘', '↓', '↙', '←', '↖'][(Math.round(turn / (Math.PI / 4)) + 8) % 8]
@@ -31,7 +31,82 @@ export function routeTarget(s: State, me: Actor) {
   const choices = m.bag.length >= m.required ? m.exits : m.caches.filter((c) => !c.open)
   return choices.reduce((near, p) => (flat(me, near) < flat(me, p) ? near : p), choices[0])
 }
+const inks: Record<string, string> = {
+  plaster: '#ddd5c2',
+  lacquer: '#a93c30',
+  post: '#6d4a33',
+  mossbrick: '#76875f',
+  ashlar: '#a7a69c',
+  paver: '#8d8a80',
+  roof: '#4b5058',
+  crate: '#bb8747',
+  straw: '#d6b252',
+  brick: '#b45d42',
+  pane: '#a5dbee',
+  spruce: '#7a5636',
+  darkbrick: '#5b4a4a',
+  cobble: '#8e9091',
+  mosscobble: '#7d8a6d',
+  oak: '#b28a50',
+  shelf: '#9b7446',
+  snowturf: '#f2f6f9',
+  log: '#805d3c',
+  concrete: '#acaea8',
+  steel: '#75808a',
+  bluesheet: '#3f73b8',
+  redsheet: '#b8463a',
+  iron: '#5e666d',
+  yellowsheet: '#e0ab3a',
+  gilt: '#dba63d',
+  redroof: '#a8412f',
+  sandstone: '#dcc48f',
+  creamtile: '#e8dcc0',
+}
+const grounds: Record<Field['theme'], string> = {
+  bamboo: '#59694a',
+  brick: '#6d5148',
+  snow: '#8fa3b5',
+  range: '#5f6b50',
+  depot: '#5e6266',
+  palace: '#77706a',
+  village: '#90a2b2',
+  market: '#a08c62',
+}
+// The plan is painted once and stamped every few frames. Only broken glass
+// changes it.
+function paintPlan(f: Field, broken: number[], px: number) {
+  const sheet = document.createElement('canvas')
+  sheet.width = sheet.height = px
+  const c = sheet.getContext('2d')!
+  const unit = (px * 0.94) / Math.max(f.width, f.length)
+  c.translate(px / 2, px / 2)
+  c.scale(unit, unit)
+  c.fillStyle = grounds[f.theme]
+  c.fillRect(-f.width / 2, -f.length / 2, f.width, f.length)
+  const shown = planBlocks(f).sort((a, b) => a.y + a.h / 2 - b.y - b.h / 2)
+  for (const q of shown) {
+    if (q.kind === 'glass' && broken.includes(f.blocks.indexOf(q))) continue
+    const top = q.y + q.h / 2
+    const x = q.x - q.w / 2,
+      z = q.z - q.l / 2
+    c.fillStyle = '#0006'
+    c.fillRect(x + 0.35, z + 0.35, q.w, q.l)
+    c.fillStyle = inks[q.mat] ?? '#a9a69c'
+    c.fillRect(x, z, q.w, q.l)
+    // Low cover stays dark, walls catch the light along their top edge.
+    c.fillStyle = top > 1.3 ? '#fff3' : '#0003'
+    c.fillRect(x, z, q.w, top > 1.3 ? 0.3 : q.l)
+  }
+  return sheet
+}
+const streaks = ['', '', '双杀', '三杀', '四杀', '五杀']
+
 export class Hud {
+  private paper?: HTMLCanvasElement
+  private paperKey = ''
+  private streak = 0
+  private lastKill = -9
+  private pips = ''
   private el: HTMLElement
   private refs: Record<string, HTMLElement> = {}
   private damage = 0
@@ -44,6 +119,7 @@ export class Hud {
   private weapon = ''
   private lastHint = ''
   private feed: string[] = []
+  private intro = false
   private boardVisible = false
   private fps = 0
   private dt = 0
@@ -72,24 +148,27 @@ export class Hud {
     parent.innerHTML = `<div class="hud ui ${touch ? 'touch layout' + hands : 'keys'}" style="--touch-scale:${p.touchSize}">
       ${scopeMarkup}
       <div class="bearing" id="bearing"><i></i></div>
-      <div class="top-score" data-control="board"><strong id="blue"></strong><div><span id="clock"></span><small id="mode"></small></div><strong id="red"></strong></div>
+      <div class="top-score" data-control="board"><strong id="blue"></strong><div><small id="mode"></small><span id="clock"></span></div><strong id="red"></strong><p id="pips"></p></div>
       <div class="hud-tools">${btn('pause', '', 'pause', 'small', '暂停')}</div>
-      <div id="armor"></div><div id="store"></div>
-      <canvas data-act="radar" role="button" aria-label="大地图" id="radar" width="240" height="240"></canvas>
+      <div id="store"></div>
+      <div class="chart"><b id="place"></b><canvas data-act="radar" role="button" aria-label="大地图" id="radar" width="240" height="240"></canvas></div>
       <div id="numbers"></div><div id="feed"></div><span id="tip"></span>
-      <div class="status"><div class="health">${icon('heart')}<b id="hp"></b><i><em id="life"></em></i></div>
-      <div class="ammo"><span id="gun"></span><b id="rounds"></b><small id="stock"></small></div></div>
+      <div class="status"><div class="health"><span id="armor"></span><i><em id="life"></em><b id="hp"></b></i></div>
+      <div class="ammo"><header><span id="gun"></span><i id="shape"></i></header><p><b id="rounds"></b><small id="stock"></small></p><i class="belt"><em id="belt"></em></i></div></div>
       <div class="slots" id="slots"></div>
       <div id="reticle" class="ret r${p.reticle}"><i></i><b></b></div>
       <div id="marker" class="ret">${icon('hit')}</div><div id="wound"></div>
       <div id="action"></div><div id="banner"></div><div id="table"></div>
       ${touch ? pad : ''}
+      <div id="versus" hidden></div>
     </div>`
     this.el = parent.firstElementChild as HTMLElement
     for (const e of this.el.querySelectorAll<HTMLElement>('[id]')) this.refs[e.id] = e
     this.map = (this.refs.radar as HTMLCanvasElement).getContext('2d')!
     this.el.classList.toggle('practice', training(s.options.mode))
     this.el.classList.toggle('teaching', Boolean(school))
+    this.el.classList.toggle('extraction', !!s.salvage)
+    this.refs.place.textContent = fields[s.options.map].name
     this.resize()
   }
   onEvent(e: GameEvent, s: State, id: number) {
@@ -101,16 +180,53 @@ export class Hud {
     }
     if (e.by === id && e.hit >= 0) {
       this.hit = 0.17
-      this.refs.marker.style.color = e.down ? '#ff8546' : e.head ? '#ffd143' : 'white'
-      this.notice = e.down ? 0.86 : 0.37
-      this.refs.action.textContent = `${e.down ? '击倒  ' : ''}${e.head ? '爆头  ' : ''}+${e.damage}`
+      this.refs.marker.style.color = e.down ? '#ff6a3c' : e.head ? '#ffd143' : 'white'
+      this.notice = e.down ? 1.5 : 0.37
+      if (e.down) {
+        this.streak = s.elapsed - this.lastKill < 5 ? this.streak + 1 : 1
+        this.lastKill = s.elapsed
+      }
+      const medal = e.down ? streaks[Math.min(this.streak, 5)] || (e.head ? '爆头击倒' : '击倒') : ''
+      this.refs.action.innerHTML = e.down
+        ? `<b class="medal ${this.streak > 1 ? 'hot' : ''}">${medal}</b><small>${playerName(s, e.hit, id)}</small>`
+        : `<span class="${e.head ? 'head' : ''}">${e.damage}</span>`
     }
     if (e.down) {
-      this.logTime = 3.8
-      this.feed.unshift(playerName(s, e.by, id) + '  ›  ' + playerName(s, e.hit, id))
-      this.feed.length = Math.min(3, this.feed.length)
-      this.refs.feed.textContent = this.feed.join('\n')
+      this.logTime = 4.2
+      const side = (n: number) => (s.actors[n]?.team === s.actors[id].team ? 'ours' : 'theirs')
+      this.feed.unshift(
+        `<div class="${e.by === id || e.hit === id ? 'own' : ''}"><b class="${side(e.by)}">${playerName(s, e.by, id)}</b>${gunArt(e.gun)}${e.head ? '<i></i>' : ''}<b class="${side(e.hit)}">${playerName(s, e.hit, id)}</b></div>`,
+      )
+      this.feed.length = Math.min(4, this.feed.length)
+      this.refs.feed.innerHTML = this.feed.join('')
     }
+  }
+  // Both sides step out before the first round. The panel only covers the
+  // countdown, so nobody loses a second of play to it.
+  private versus(s: State, id: number) {
+    const mode = s.options.mode
+    const show = s.phase === 'count' && (s.round === 1 || !!s.cup) && !s.salvage && !s.bomb && !training(mode)
+    if (show === this.intro) return
+    this.intro = show
+    const el = this.refs.versus
+    if (!show) {
+      el.classList.add('leave')
+      setTimeout(() => (el.hidden = true), 320)
+      return
+    }
+    const team = s.actors[id].team
+    const line = (mine: boolean) =>
+      s.actors
+        .filter((a) => (a.team === team) === mine)
+        .sort((a, b) => Number(b.id === id) - Number(a.id === id))
+        .slice(0, 5)
+        .map((a) => `<figure>${heroArt(a.skin)}<figcaption>${playerName(s, a.id, id)}</figcaption></figure>`)
+        .join('')
+    el.innerHTML = `<div class="half mine n${s.actors.filter((a) => a.team === team).length}">${line(true)}</div>
+      <div class="half foe n${Math.min(5, s.actors.filter((a) => a.team !== team).length)}">${line(false)}</div>
+      <div class="mid"><i>${signs[mode].tag}</i><b>VS</b><span>${s.cup ? (['八强', '半决赛', '决赛'][s.round - 1] ?? '决赛') : modes[mode].title}</span><small>${fields[s.options.map].name}</small></div>`
+    el.classList.remove('leave')
+    el.hidden = false
   }
   private text(id: string, text: string) {
     const el = this.refs[id]
@@ -127,21 +243,14 @@ export class Hud {
     c.clearRect(0, 0, 240, 240)
     c.save()
     c.translate(120, 120)
-    const unit = 212 / Math.max(f.width, f.length)
+    const unit = (240 * 0.94) / Math.max(f.width, f.length)
+    const key = px + '/' + s.options.map + '/' + s.broken.length + '/' + s.round
+    if (this.paperKey !== key) {
+      this.paperKey = key
+      this.paper = paintPlan(f, s.broken, px)
+    }
+    c.drawImage(this.paper!, -120, -120, 240, 240)
     c.scale(unit, unit)
-    c.fillStyle = '#211d19ed'
-    c.fillRect(-f.width / 2, -f.length / 2, f.width, f.length)
-    if (large) {
-      c.strokeStyle = '#ffeec427'
-      c.lineWidth = 0.28
-      for (let x = -f.width / 2; x < f.width / 2; x += 5)
-        for (let z = -f.length / 2; z < f.length / 2; z += 5) c.strokeRect(x, z, 5, 5)
-    }
-    for (const [index, q] of f.blocks.entries()) {
-      if (q.kind === 'glass' && s.broken.includes(index)) continue
-      c.fillStyle = q.h > 1.3 ? '#bdb399' : '#706857'
-      c.fillRect(q.x - q.w / 2, q.z - q.l / 2, q.w, q.l)
-    }
     if (s.options.mode === 'zone') {
       const flag = f.flags[s.flag]
       const tint = '#' + flagColor(s.occupier, me.team).toString(16).padStart(6, '0')
@@ -214,7 +323,7 @@ export class Hud {
       if (a.hp <= 0 || a.id === id) continue
       if (a.team !== me.team && !training(s.options.mode) && a.kick < 0.001 && !s.tactics?.reveal[id])
         continue
-      c.fillStyle = a.team === me.team ? '#77adff' : '#ff5735'
+      c.fillStyle = a.team === me.team ? '#5b9bff' : '#ff4a3a'
       c.beginPath()
       c.arc(a.x, a.z, 1.08, 0, Math.PI * 2)
       c.fill()
@@ -230,11 +339,11 @@ export class Hud {
         route
           ? s.salvage
             ? '黄线为路线　绿色撤离点　橙色物资箱'
-            : '黄线为路线　白圈为下一信标'
+            : '黄线为路线　白圈为下一面旗'
           : s.salvage
             ? '绿色撤离点　橙色物资箱'
             : s.bomb
-              ? '橙色装置　A / B 目标区域'
+              ? '橙色土豆包　A / B 目标点'
               : '蓝色队友　红色枪声',
         0,
         115,
@@ -260,6 +369,27 @@ export class Hud {
     c.stroke()
     c.fill()
     c.restore()
+  }
+  // One pip per round won, or one per fighter still standing.
+  private marks(s: State, id: number) {
+    const mode = s.options.mode,
+      own = s.actors[id].team
+    let html = ''
+    if (mode === 'pairs' || mode === 'breach') {
+      const row = (mine: boolean) =>
+        s.actors
+          .filter((a) => (a.team === own) === mine)
+          .map((a) => `<i class="${mine ? 'ours' : 'theirs'} ${a.hp > 0 ? '' : 'out'}"></i>`)
+          .join('')
+      html = row(true) + '<u></u>' + row(false)
+    } else if (mode === 'duel' || mode === 'cup') {
+      const need = modes[mode].target
+      const row = (n: number, cls: string) =>
+        Array.from({ length: need }, (_, i) => `<i class="${cls} ${i < n ? '' : 'out'}"></i>`)
+      html =
+        row(s.scores[own], 'ours').reverse().join('') + '<u></u>' + row(s.scores[1 - own], 'theirs').join('')
+    }
+    if (html !== this.pips) this.refs.pips.innerHTML = this.pips = html
   }
   update(
     s: State,
@@ -306,7 +436,7 @@ export class Hud {
           ? s.occupier === -2
             ? '争夺中'
             : s.occupier < 0
-              ? '占领信标'
+              ? '夺取旗点'
               : s.occupier === self
                 ? '我方占领'
                 : '敌方占领'
@@ -315,11 +445,18 @@ export class Hud {
     this.text('hp', String(me.hp))
     this.refs.life.style.transform = 'scaleX(' + clamp(me.hp / 100, 0, 1) + ')'
     this.text('gun', g.name)
-    this.text('rounds', me.slot === 2 ? '—' : String(mag.left))
-    this.text('stock', me.slot === 2 ? '近战' : training(mode) ? '/ ∞' : '/ ' + mag.stock)
+    this.text('rounds', me.slot === 2 ? '-' : String(mag.left))
+    this.text('stock', me.slot === 2 ? '近战' : training(mode) ? '/ --' : '/ ' + mag.stock)
+    this.refs.belt.style.width = me.slot === 2 ? '100%' : (100 * mag.left) / g.mag + '%'
+    this.refs.belt.parentElement!.style.setProperty('--mag', String(Math.min(40, g.mag || 1)))
+    this.el.classList.toggle('dry', me.slot !== 2 && mag.left <= g.mag * 0.25)
+    this.el.classList.toggle('hurt', me.hp > 0 && me.hp <= 30)
+    this.versus(s, id)
+    this.marks(s, id)
     const wep = me.slot + '-' + me.gear.map((v) => v.gun).join('.')
     if (this.weapon !== wep) {
       this.weapon = wep
+      this.refs.shape.innerHTML = gunArt(mag.gun)
       this.refs.slots.innerHTML = me.gear
         .map(
           ({ gun }, i) =>
@@ -348,7 +485,12 @@ export class Hud {
     this.refs.bearing.style.opacity = String(clamp(this.damage / 0.23, 0, 1))
     if (this.damage > 0) this.refs.bearing.style.transform = 'rotate(' + wrap(this.bearing - me.yaw) + 'rad)'
     let banner = ''
-    if (s.phase === 'count') banner = fields[s.options.map].name + '　' + Math.ceil(s.time)
+    if (s.phase === 'count')
+      banner = this.intro
+        ? ''
+        : (roundBased(mode)
+            ? '第 ' + s.round + ' 局 · ' + g.name + '　'
+            : fields[s.options.map].name + '　') + Math.ceil(s.time)
     else if (s.phase === 'break')
       banner = s.winner === -1 ? '本轮战平' : s.winner === self ? '拿下本轮' : '本轮失利'
     else if (me.hp <= 0) banner = roundBased(mode) ? '观战队友' : '重新部署　' + Math.ceil(me.dead)
@@ -370,7 +512,7 @@ export class Hud {
     this.logTime -= dt
     if (this.logTime <= 0 && this.feed.length) {
       this.feed = []
-      this.text('feed', '')
+      this.refs.feed.replaceChildren()
     }
     const touch = this.el.classList.contains('touch')
     const keys = this.device.keys
@@ -452,14 +594,14 @@ export class Hud {
     }
     if (s.cup) {
       this.text('mode', ['八强', '半决赛', '决赛'][s.round - 1] ?? '决赛')
-      if (s.phase === 'count') banner = '对手 ' + s.actors[1].name + '　' + Math.ceil(s.time)
+      if (s.phase === 'count') banner = ''
       else if (s.phase === 'break') banner = '晋级' + (s.round === 1 ? '半决赛' : '决赛')
     }
     if (s.bomb) {
       const b = s.bomb,
         attack = me.team === b.offense
       const use = touch ? '按住交互' : '按住 ' + useKey
-      this.text('mode', b.planted ? '装置启动' : (attack ? '进攻' : '防守') + ' · 第 ' + s.round + ' 局')
+      this.text('mode', b.planted ? '土豆包已安装' : (attack ? '进攻' : '防守') + ' · 第 ' + s.round + ' 局')
       this.text('armor', '甲 ' + me.armor + ' · ' + b.cash[id] + ' 点')
       if (s.phase === 'count') {
         banner = ''
@@ -474,11 +616,11 @@ export class Hud {
           this.buyKey = ''
           this.refs.store.replaceChildren()
         }
-        if (b.operator >= 0) tip = (b.planted ? '解除' : '安装') + '中 ' + Math.floor(b.progress * 100) + '%'
-        else if (b.planted) tip = (b.armed ? 'B' : 'A') + ' 点 · ' + (attack ? '保护装置' : use + ' 解除')
-        else if (attack && b.carrier === id) tip = '携带装置 · 进 A / B 区' + use
-        else if (b.carrier === -1) tip = attack ? '前往橙点拾取装置' : '防守 A / B 区'
-        else tip = attack ? '掩护携带者' : '防守 A / B 区'
+        if (b.operator >= 0) tip = (b.planted ? '拆除' : '安装') + '中 ' + Math.floor(b.progress * 100) + '%'
+        else if (b.planted) tip = (b.armed ? 'B' : 'A') + ' 点 · ' + (attack ? '守住土豆包' : use + ' 拆除')
+        else if (attack && b.carrier === id) tip = '带着土豆包 · 进 A / B 点' + use
+        else if (b.carrier === -1) tip = attack ? '去橙点捡土豆包' : '守住 A / B 点'
+        else tip = attack ? '掩护携带者' : '守住 A / B 点'
       }
     }
     this.text('banner', banner)

@@ -1,5 +1,5 @@
 import { clamp, damp, type Point } from './math'
-import { collision, height, isSolid, radius, viewHeight, type Field } from './maps'
+import { collision, height, isSolid, radius, stride, viewHeight, type Field } from './maps'
 import { guns } from './gear'
 
 export interface Controls {
@@ -174,26 +174,44 @@ export function move(a: Actor, i: Controls, world: Field, broken: number[], dt: 
   const px = a.x,
     pz = a.z,
     tall = height - 0.54 * a.low
+  // Lift onto a slab or stair only when the whole body fits on top of it.
+  const ground = a.grounded
+  const climb = () => {
+    if (!ground || a.vy > 0) return false
+    let top = 0
+    for (const b of world.blocks) {
+      const y = b.y + b.h / 2
+      if (y > a.y + 0.025 && y <= a.y + stride && y > top && b.kind !== 'glass' && collision(a, b)) top = y
+    }
+    if (!top || isSolid(world, broken, { x: a.x, y: top, z: a.z }, tall)) return false
+    a.y = top
+    return true
+  }
   a.x += a.vx * dt
-  if (isSolid(world, broken, a, tall)) {
+  if (isSolid(world, broken, a, tall) && !climb()) {
     a.x = px
     a.vx = 0
   }
   a.z += a.vz * dt
-  if (isSolid(world, broken, a, tall)) {
+  if (isSolid(world, broken, a, tall) && !climb()) {
     a.z = pz
     a.vz = 0
   }
   a.vy -= 17.6 * dt
   const old = a.y
   a.y += a.vy * dt
+  if (a.vy > 0 && isSolid(world, broken, a, tall)) {
+    a.y = old
+    a.vy = 0
+  }
   let floor = 0
   for (const b of world.blocks) {
     const top = b.y + b.h / 2
     if (top > old + 0.025 || top < floor || b.kind === 'glass' || !collision(a, b, radius - 0.001)) continue
     floor = top
   }
-  a.grounded = a.y <= floor
+  // Walking down a stair keeps the feet on it instead of starting a fall.
+  a.grounded = a.y <= floor || (ground && a.vy <= 0 && a.y - floor < stride)
   if (a.grounded) {
     a.y = floor
     a.vy = 0

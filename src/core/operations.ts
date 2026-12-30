@@ -6,11 +6,11 @@ import { guns } from './gear'
 
 export const salvageGoods = [
   { name: '修理零件', value: 12, color: 0x76cbc6 },
-  { name: '玻璃纤维', value: 18, color: 0xa7caeb },
+  { name: '铜线圈', value: 18, color: 0xa7caeb },
   { name: '导航芯片', value: 32, color: 0x9a97fc },
   { name: '高能电池', value: 46, color: 0xf0ad3d },
-  { name: '风暴晶体', value: 72, color: 0xf17694 },
-  { name: '旧港航海钟', value: 135, color: 0xffd563 },
+  { name: '能量晶体', value: 72, color: 0xf17694 },
+  { name: '老式腕表', value: 135, color: 0xffd563 },
 ]
 export const skills = [
   { name: '推进背包', brief: '向前冲刺，同时获得 15 护甲', cd: 9 },

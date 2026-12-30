@@ -1,0 +1,148 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>look</title>
+<style>html,body,main,canvas{margin:0;width:100%;height:100%;display:block;overflow:hidden;background:#000}</style>
+<main><canvas id="scene"></canvas></main>
+<script type="module">
+  // Art bench. Not part of the build. window.look(map, x, y, z, yaw, pitch) places a free camera.
+  import * as T from 'three'
+  import { View } from '/src/art/view.ts'
+  import { Arena, defaults, tick } from '/src/core/arena.ts'
+  const canvas = document.querySelector('#scene')
+  const t0 = performance.now()
+  const view = new View(canvas)
+  window.boot = Math.round(performance.now() - t0)
+  let game = null, id = 0, run = false
+  const prefs = { fov: 82, pattern: 0, optic: 1, quality: 'high', third: false, shake: false }
+  view.lobby(0, 0, 0, 1)
+  window.view = view
+  window.look = (map, x, z, yaw = 0, pitch = 0, y = 0, mode = 'team') => {
+    const start = performance.now()
+    if (!game || game.state.options.map !== map || game.state.options.mode !== mode) {
+      game = new Arena({ ...defaults(), map: mode === 'salvage' ? map - 4 : map, mode }, 10)
+      view.enter(game.state)
+    }
+    Object.assign(game.state.actors[id], { x, y, z, yaw, pitch, hp: 100 })
+    game.state.phase = 'active'
+    window.game = game
+    return Math.round(performance.now() - start)
+  }
+  // Stand a line of soldiers in front of the camera.
+  window.parade = (map, x, z, yaw, far = 3) => {
+    window.look(map, x, z, yaw)
+    game.state.actors.slice(1, 7).forEach((a, i) => {
+      const s = (i - 2.5) * 1.05
+      Object.assign(a, { x: x + Math.sin(yaw) * far + Math.cos(yaw) * s, z: z - Math.cos(yaw) * far + Math.sin(yaw) * s, yaw: yaw + Math.PI + (i - 2) * 0.12, pitch: 0, skin: i, hp: 100 })
+    })
+  }
+  window.simulate = (on) => { run = on }
+  window.setLook = (o) => Object.assign(prefs, o)
+  window.lobby = (...a) => { game = null; view.lobby(...a) }
+  // Render a list of viewpoints into one sheet and hand it to a local file sink.
+  window.sheet = async (name, list, cols = 2, w = 800, h = 500) => {
+    const out = document.createElement('canvas')
+    out.width = cols * w; out.height = Math.ceil(list.length / cols) * h
+    const c = out.getContext('2d')
+    for (const [i, a] of list.entries()) {
+      if (typeof a === 'function') a(); else window.look(...a)
+      for (let k = 0; k < 40; k++) view.draw(game?.state ?? null, id, 0.05, prefs)
+      const r = Math.max(w / canvas.width, h / canvas.height), sw = w / r, sh = h / r
+      c.drawImage(canvas, (canvas.width - sw) / 2, (canvas.height - sh) / 2, sw, sh, (i % cols) * w, Math.floor(i / cols) * h, w, h)
+    }
+    const blob = await new Promise((r) => out.toBlob(r, 'image/jpeg', 0.88))
+    await fetch('http://127.0.0.1:5618/' + name + '.jpg', { method: 'POST', body: new Blob([blob], { type: 'text/plain' }) })
+    return window.errors
+  }
+  const post = async (name, c, q = 0.82) => {
+    const blob = await new Promise((r) => c.toBlob(r, 'image/webp', q))
+    await fetch('http://127.0.0.1:5618/' + name + '.webp', { method: 'POST', body: new Blob([blob], { type: 'text/plain' }) })
+    return blob.size
+  }
+  // Card art is photographed inside the real maps, with the real soldiers.
+  window.still = async (name, fov, map, x, z, yaw, pitch, y = 0, cast = [], mode = 'team', w = 640, h = 360) => {
+    prefs.fov = fov
+    game = null
+    window.look(map, x, z, yaw, pitch, y, mode)
+    const s = game.state
+    s.actors.slice(1).forEach((a) => (a.hp = 0))
+    s.salvage?.caches.forEach((c, i) => (c.open = i > 3))
+    cast.forEach((c, i) => {
+      const a = s.actors[i + 1]
+      Object.assign(a, { x: c[0], z: c[1], yaw: c[2], skin: c[3], y: c[5] ?? 0, pitch: 0, hp: 100, step: c[6] ?? 0, vx: c[6] ? 3 : 0, low: c[7] ?? 0 })
+      a.gear[0].gun = c[4]
+      a.slot = 0
+    })
+    view.hudScene.visible = false
+    for (let k = 0; k < 40; k++) view.draw(s, id, 0.05, prefs)
+    view.hudScene.visible = true
+    const out = document.createElement('canvas')
+    out.width = w; out.height = h
+    const r = Math.max(w / canvas.width, h / canvas.height)
+    out.getContext('2d').drawImage(canvas, (canvas.width - w / r) / 2, (canvas.height - h / r) / 2, w / r, h / r, 0, 0, w, h)
+    return post(name, out)
+  }
+  window.cutouts = async () => {
+    const { makeAgent } = await import('/src/art/agent.ts')
+    const { makeWeapon } = await import('/src/art/weapons.ts')
+    const { light } = await import('/src/art/voxel.ts')
+    const { guns, skins } = await import('/src/core/gear.ts')
+    const c = document.createElement('canvas')
+    const r = new T.WebGLRenderer({ canvas: c, alpha: true, antialias: true, preserveDrawingBuffer: true })
+    r.toneMapping = T.ACESFilmicToneMapping
+    r.toneMappingExposure = 1.05
+    light.studio.value = 1
+    const sizes = []
+    const shoot = async (name, w, h, build, camera) => {
+      r.setSize(w * 2, h * 2, false)
+      const scene = new T.Scene()
+      scene.add(new T.HemisphereLight(0xe8f2ff, 0xb89d84, 2.1))
+      for (const [x, y, z, k, p] of [[-2, 3, 4, 0xfff0da, 3.4], [3, 1.5, -2, 0xff9a52, 3], [-3, 1, -2, 0x7fdcec, 2.2]]) {
+        const l = new T.DirectionalLight(k, p); l.position.set(x, y, z); scene.add(l)
+      }
+      build(scene)
+      r.render(scene, camera)
+      const out = document.createElement('canvas'); out.width = w; out.height = h
+      const g = out.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(c, 0, 0, w, h)
+      sizes.push(await post(name, out, 0.86))
+    }
+    for (let i = 0; i < skins.length; i++) {
+      const cam = new T.PerspectiveCamera(24, 300 / 460, 0.1, 20)
+      cam.position.set(0.1, 1.25, 5.3); cam.lookAt(0, 0.96, 0)
+      await shoot('hero-' + i, 300, 460, (s) => {
+        const a = makeAgent(s, i, [0, 3, 11, 8, 5, 4][i], 0, 0, 1)
+        a.update(1, 0, 0, 0, 0, 0, true)
+        a.root.children.find((m) => m.isMesh && m.material.map)?.removeFromParent()
+      }, cam)
+    }
+    for (let i = 0; i < guns.length; i++) {
+      const holder = new T.Group()
+      const w = makeWeapon(holder, i, 0, guns[i].type === '手枪' ? 0 : 1)
+      const box = new T.Box3()
+      w.root.updateWorldMatrix(true, true)
+      w.root.traverse((m) => { if (m.isMesh && m.parent !== w.flash && m.geometry.getAttribute('position').count) { m.geometry.computeBoundingBox(); box.union(m.geometry.boundingBox) } })
+      const size = box.getSize(new T.Vector3()), mid = box.getCenter(new T.Vector3())
+      w.root.position.copy(mid).negate()
+      holder.rotation.set(0.12, -Math.PI / 2 + 0.22, 0, 'YXZ')
+      const wide = Math.max(size.z * 0.55, size.y * 1.3)
+      const cam = new T.OrthographicCamera(-wide, wide, wide * 0.5, -wide * 0.5, 0.1, 20)
+      cam.position.set(0, 0, 5)
+      await shoot('gun-' + i, 320, 160, (s) => s.add(holder), cam)
+    }
+    light.studio.value = 0
+    r.dispose()
+    return sizes
+  }
+  let last = performance.now()
+  window.frames = []
+  const loop = (now) => {
+    const dt = (now - last) / 1000; last = now
+    window.frames.push(dt); if (window.frames.length > 240) window.frames.shift()
+    if (run && game) game.advance(new Map())
+    view.draw(game?.state ?? null, id, dt, prefs)
+    requestAnimationFrame(loop)
+  }
+  addEventListener('resize', () => view.resize())
+  requestAnimationFrame(loop)
+  window.errors = []
+  addEventListener('error', (e) => window.errors.push(e.message))
+</script>
